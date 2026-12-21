@@ -8,16 +8,20 @@ import { createHud } from "./js/hud.js";
 import { createLayers, moistureColour } from "./js/layers.js";
 import { buildMarkers } from "./js/markers.js";
 import { createMinimap } from "./js/minimap.js";
+import { createParticles } from "./js/particles.js";
+import { buildPlants } from "./js/plants.js";
 import { createPlayback } from "./js/playback.js";
 import { createRain } from "./js/rain.js";
-import { buildPlants } from "./js/plants.js";
 import { QUALITY, createView } from "./js/render.js";
 import { buildRover } from "./js/rover.js";
 import { buildScatter } from "./js/scatter.js";
+import { createTracks } from "./js/tracks.js";
+import { createWind } from "./js/wind.js";
 import * as THREE from "three";
 
 const $ = (id) => document.getElementById(id);
 const query = new URLSearchParams(location.search);
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 // A frame, or 60 ms in a background tab (which gets no frames), so loading never stalls.
 const nextFrame = () => new Promise((ok) => (requestAnimationFrame(ok), setTimeout(ok, 60)));
 // The loading screen ticks off each real step; the browser gets a frame to show it.
@@ -71,21 +75,29 @@ $("objects").addEventListener("beforetoggle", () => {
 
 async function buildScene() {
   const view = await stage("sky", () => createView(D, startQuality));
-  const { field, scatter, layers, rain } = await stage("field", () => {
-    const field = buildField(view, D, { low });
-    const plants = buildPlants(view, D, { low });
-    $("showPlants").onchange = e => plants.forEach(mesh => mesh.visible = e.target.checked);
-    const scatter = buildScatter(view, D, { low });
-    buildTrees(view, D);
-    return { field, scatter, layers: createLayers(D, field), rain: createRain(view, D, field) };
+  const { wind, tracks, field, scatter, layers, rain, particles } = await stage("field", () => {
+    const wind = createWind(D);
+    const tracks = createTracks(D, { low });
+    const field = buildField(view, D, tracks, { low });
+    const plants = buildPlants(view, D, wind, { low });
+    $("showPlants").onchange = (e) => plants.forEach((mesh) => (mesh.visible = e.target.checked));
+    const scatter = buildScatter(view, D, field, wind, { low });
+    buildTrees(view, D, wind, { low });
+    const layers = createLayers(D, field);
+    const rain = createRain(view, D, field, wind, { low });
+    const particles = createParticles(view, D, wind, { low });
+    return { wind, tracks, field, scatter, layers, rain, particles };
   });
-  const { rover, marks } = await stage("rover", () => ({ rover: buildRover(view), marks: buildMarkers(view, D) }));
+  const { rover, marks } = await stage("rover", () => ({
+    rover: buildRover(view),
+    marks: buildMarkers(view, D, wind),
+  }));
   marks.colour(moistureColour);
   const cam = createCamera(view, D);
-  $("showRover").onchange = e => rover.root.visible = e.target.checked;
-  $("showMarks").onchange = e => marks.visible = e.target.checked;
-  $("showPath").onchange = e => marks.trail.visible = e.target.checked;
-  return { view, field, scatter, layers, rain, rover, marks, cam };
+  $("showRover").onchange = (e) => (rover.root.visible = e.target.checked);
+  $("showMarks").onchange = (e) => (marks.visible = e.target.checked);
+  $("showPath").onchange = (e) => (marks.trail.visible = e.target.checked);
+  return { view, wind, tracks, field, scatter, layers, rain, particles, rover, marks, cam };
 }
 
 // When WebGL or a rendering asset is unavailable the same data and playback drive a 2D map.
@@ -100,7 +112,7 @@ try {
   $("viewport").prepend($("mapCanvas"));
   $("quality").disabled = true;
 }
-const { view, field, scatter, layers, rain, rover, marks, cam } = world ?? {};
+const { view, wind, tracks, field, scatter, layers, rain, particles, rover, marks, cam } = world ?? {};
 const hud = createHud(D, view, marks);
 const play = createPlayback(D, { playing: !query.has("paused"), speed: 60 });
 play.onPreview = hud.preview;
@@ -119,11 +131,11 @@ function inspect(i) {
 }
 const map = createMinimap(D, { onPick: inspect, onHover: hud.showTip });
 hud.onSelect = inspect;
-const setLayer = i => layers?.set(i, D.readingsBy(play.t));
+const setLayer = (i) => layers?.set(i, D.readingsBy(play.t));
 if (layers) layers.onPick = setLayer;
 function setSheet(name) {
   inspector(name === "now" || name === "map");
-  if (name === "map") $("minimap").scrollIntoView({block:"nearest"});
+  if (name === "map") $("minimap").scrollIntoView({ block: "nearest" });
   if (name === "now") $("inspector").scrollTop = 0;
   if (name === "ground") $("layerButtons").focus();
 }
@@ -180,22 +192,23 @@ addEventListener("keydown", (e) => {
 });
 
 let lastNow = performance.now();
-let frameWas = lastNow;
 let firstFrame = true;
-// Stop submitting expensive WebGL frames once a paused camera and the map fade have settled.
+// Respect prefers-reduced-motion idle pause; otherwise keep gentle live wind/water/dust alive while visible.
 let renderUntil = 0;
 const wake = () => { renderUntil = performance.now() + 2000; };
-addEventListener("pointermove", e => { if (e.buttons) wake(); });
+addEventListener("pointermove", (e) => { if (e.buttons) wake(); });
 for (const type of ["pointerdown", "wheel", "keydown", "change", "resize", "click"]) {
   addEventListener(type, wake, { passive: true });
 }
 THREE.DefaultLoadingManager.onLoad = wake;
 new ResizeObserver(wake).observe($("viewport"));
 let lastTime = -1;
+
 function frame(now) {
   const dt = Math.min(0.1, (now - lastNow) / 1000);
   if (play.playing || play.t !== lastTime) wake();
-  if (now > renderUntil && cam?.mode !== "drone") {
+  const liveAmbient = !reducedMotion.matches && !document.hidden;
+  if (!liveAmbient && now > renderUntil && cam?.mode !== "drone") {
     lastNow = now;
     requestAnimationFrame(frame);
     return;
@@ -215,12 +228,24 @@ function frame(now) {
   play.show(k);
   map.draw(t, k, here, now);
   if (world) {
-    rover.pose(here, state ? state.travel : 0, D.ground);
-    rain.update(t, k, cam.controls.target, Math.min(0.1, (now - frameWas) / 1000));
-    frameWas = now;
+    const wallSeconds = now / 1000;
+    const rainState = rain.update(t, k, cam.controls.target, wallSeconds);
+    wind.update(wallSeconds, rainState);
+    tracks.update(t, here, state);
+    const localVwc = D.moistureAt(here.x, here.y, t);
+    rover.pose(here, state ? state.travel : 0, D.ground, { vwc: localVwc, rainWet: rainState.wetness });
+    particles.update({
+      t,
+      dt: play.playing ? dt : 0,
+      wallSeconds,
+      here,
+      state,
+      rainState,
+      roverVisible: rover.root.visible,
+    });
     const camDist = cam.distance();
-    field.soilUniforms.uTintAmount.value = THREE.MathUtils.clamp(camDist / 10, 0.35, 1); // real soil up close, clear map from afar
-    scatter.update(now / 1000);
+    field.soilUniforms.uTintAmount.value = THREE.MathUtils.clamp(camDist / 10, 0.38, 1);
+    scatter.update(wallSeconds);
     marks.update({ t, now, state, k, here, markScale: THREE.MathUtils.clamp(camDist / 7, 1, 3.5) });
     layers.paint(k, now);
     cam.update(now, rover.root.position, dt);
@@ -238,7 +263,10 @@ function frame(now) {
 }
 
 if (world) {
-  rover.pose(D.pathAt(play.t), 0, D.ground);
+  const initRain = D.rainStateAt(play.t);
+  const initHere = D.pathAt(play.t);
+  tracks.update(play.t, initHere, D.stopAt(play.t));
+  rover.pose(initHere, 0, D.ground, { vwc: D.moistureAt(initHere.x, initHere.y, play.t), rainWet: initRain.wetness });
   cam.jumpTo(rover.root.position);
   setLayer(4);
 }

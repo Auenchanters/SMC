@@ -49,6 +49,26 @@ def _path_samples(times: npt.NDArray[np.float64], dt: float) -> npt.NDArray[np.i
     return np.flatnonzero(keep)
 
 
+def _weather_timeline(
+    cfg: "SimConfig", result: "RunResult"
+) -> tuple[list[float], list[list[Any]]] | None:
+    """Evenly sampled moisture grids across the mission for smooth 3D wetting/drying playback."""
+    w = cfg.weather
+    if w is None or len(result.times) == 0:
+        return None
+    t_end = float(result.times[-1])
+    step = max(float(w.step_s), 1.0)
+    n_steps = max(1, int(np.ceil(t_end / step)))
+    if n_steps <= 64:
+        sample_t = [min(i * step, t_end) for i in range(n_steps + 1)]
+        if sample_t[-1] < t_end - 1e-6:
+            sample_t.append(t_end)
+    else:
+        sample_t = [float(x) for x in np.linspace(0.0, t_end, 64)]
+    frames = [_milli(truth_on_grid(result.truth_at(t), result.grid)) for t in sample_t]
+    return [round(t, 2) for t in sample_t], frames
+
+
 def scene_dict(result: "RunResult") -> dict[str, Any]:
     """Everything the 3D page needs, from one finished run."""
     cfg, lay = result.cfg, result.layout
@@ -79,6 +99,7 @@ def scene_dict(result: "RunResult") -> dict[str, Any]:
         wet = cfg.weather is not None and rain_mm(cfg.weather, before[-1].t, r.t) > 0.5
         again.append("rain" if wet else "check")
 
+    weather_tl = _weather_timeline(cfg, result)
     return {
         "version": 2,
         "seed": result.seed,
@@ -106,7 +127,10 @@ def scene_dict(result: "RunResult") -> dict[str, Any]:
         "grid": {"nx": result.grid.nx, "ny": result.grid.ny, "res": result.grid.resolution},
         "truth": _milli(result.truth_grid),  # at the end of the mission
         "truth_k": truth_k if cfg.weather else None,
+        "weather_t": weather_tl[0] if weather_tl else None,
+        "weather_vwc": weather_tl[1] if weather_tl else None,
         "rain": [e.model_dump() for e in cfg.weather.rain] if cfg.weather else [],
+        "evap_mm_per_h": cfg.weather.evapotranspiration_mm_per_h if cfg.weather else None,
         "physics": _physics(cfg, result, [0.0, *(r.t for r in readings)]),
         "estimate": est,  # estimate[k] = map after k readings
         "sd": sd,  # kriging standard deviation after k readings (None where undefined)
@@ -169,6 +193,11 @@ class _Handler(SimpleHTTPRequestHandler):
             ".json": "application/json",
             ".css": "text/css",
             ".txt": "text/plain",
+            ".jpg": "image/jpeg",
+            ".jpeg": "image/jpeg",
+            ".png": "image/png",
+            ".svg": "image/svg+xml",
+            ".hdr": "application/octet-stream",
         }
         super().__init__(*args, directory=str(VIEWER), **kwargs)
 

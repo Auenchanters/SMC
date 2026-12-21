@@ -80,3 +80,47 @@ def test_scene_carries_the_physical_soil_model(cfg: SimConfig) -> None:
     json.dumps(s, allow_nan=False)
     for name in ("data.js", "hud.js", "playback.js"):  # the page reads what the scene now carries
         assert "PHYS" in (VIEWER / "js" / name).read_text(encoding="utf-8")
+
+
+def test_scene_weather_timeline_and_overhaul_assets(cfg: SimConfig, tmp_path: Path) -> None:
+    from agrisim.config import load
+
+    plain = scene_dict(run_survey(cfg, 3, budget=5))
+    assert plain["weather_t"] is None and plain["weather_vwc"] is None
+
+    rain = load(REPO / "configs" / "scenarios" / "rain_shower.yaml")
+    res = run_survey(rain, 3, budget=5)
+    s = scene_dict(res)
+    wt, wv = s["weather_t"], s["weather_vwc"]
+    assert wt is not None and wv is not None
+    assert len(wt) == len(wv) >= 2 and wt == sorted(wt) and wt[0] == 0.0
+    cells = res.grid.nx * res.grid.ny
+    assert all(len(grid) == cells for grid in wv)
+    json.dumps(s, allow_nan=False)
+
+    for rel in (
+        "js/wind.js",
+        "js/tracks.js",
+        "js/particles.js",
+        "assets/soil/cracked_red_ground_color.jpg",
+        "assets/soil/dry_ground_01_color.jpg",
+        "assets/wood/bark_brown_02_color.jpg",
+        "assets/foliage/tomato_leaf_albedo.png",
+        "assets/foliage/tomato_leaf_normal.jpg",
+        "assets/foliage/tomato_leaf_rtt.jpg",
+        "assets/foliage/tree_leaf_albedo.png",
+    ):
+        assert (VIEWER / rel).is_file(), f"missing 3D viewer asset/module: {rel}"
+
+    write_scene(res, tmp_path)
+    server = make_server(tmp_path)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with urllib.request.urlopen(base + "/assets/foliage/tomato_leaf_albedo.png") as r:
+            assert r.headers["Content-Type"] == "image/png"
+        with urllib.request.urlopen(base + "/js/tracks.js") as r:
+            assert r.headers["Content-Type"] == "text/javascript"
+    finally:
+        server.shutdown()
+        server.server_close()
