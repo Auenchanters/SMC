@@ -14,10 +14,16 @@ import sys
 from pathlib import Path
 
 
-def run_command(cmd: list[str], cwd: Path | None = None) -> str | None:
+def run_command(cmd: list[str], cwd: Path | None = None, timeout: int = 600) -> str | None:
     """Run a command, echo its output, and return stdout (None if it failed)."""
     print(f"Executing: {' '.join(cmd)}")
-    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", cwd=cwd)
+    try:
+        res = subprocess.run(
+            cmd, capture_output=True, text=True, encoding="utf-8", cwd=cwd, timeout=timeout
+        )
+    except subprocess.TimeoutExpired:
+        print(f"Error: command timed out after {timeout} s", file=sys.stderr)
+        return None
     if res.stdout:
         print(res.stdout, end="" if res.stdout.endswith("\n") else "\n")
     if res.returncode != 0:

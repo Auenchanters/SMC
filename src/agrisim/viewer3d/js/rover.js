@@ -1,7 +1,8 @@
-// The rover (AgriRover v2), built strictly from the hardware model's parts list (rover-model.mjs:
+// The rover (AgriRover v3), built strictly from the hardware model's parts list (rover-model.mjs:
 // mm, x forward, y left, z up). Upgraded with procedural PBR surface grain (brushed aluminum,
-// powder-coated frame, anodized rail, deep-chevron agricultural tyres) and live environmental
-// weathering (desert dust vs wet mud on tyres & lower chassis, rain-slicked clearcoat sheen).
+// powder-coated frame, anodized rail, deep-chevron agricultural tyres), live environmental
+// weathering (desert dust vs wet mud on tyres & lower chassis, rain-slicked clearcoat sheen),
+// slotted-yoke differential motion, and lateral side-sliding cleaning cartridge animation.
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { DIM, parts, rockerPose } from "../rover-model.mjs";
@@ -217,6 +218,7 @@ export function buildRover(view) {
     dark: coat(0x1c1f23, 0.36, 0.58, 0.15, 0.48),
     alu: metal(0xc8cfd6, 0.88, 0.30, { map: brushed.map, bumpMap: brushed.bump, bumpScale: 0.0009 }),
     blue: coat(0x27589c, 0.62, 0.32, 0.32, 0.25, { bumpMap: brushed.bump, bumpScale: 0.0006 }),
+    teal: coat(0x2d7f9b, 0.22, 0.44, 0.34, 0.30),
     chrome: metal(0xe4e8ec, 0.98, 0.16),
     brass: metal(0xb89254, 0.96, 0.32),
     orange: coat(0xdc721e, 0.14, 0.44, 0.38, 0.28),
@@ -243,12 +245,14 @@ export function buildRover(view) {
 
   function partMaterial(name) {
     if (/e-stop/.test(name)) return M.red;
-    if (/stepper|lidar$|probe head/.test(name)) return M.black;
+    if (/stepper|lidar IP65|probe head/.test(name)) return M.black;
     if (/pivot|differential bar|extension|needle/.test(name)) return M.chrome;
-    if (/linear axis|axis top plate|carriage/.test(name)) return M.blue;
-    if (/rocker beam|axle bracket|diff link|diff pivot|deck|rail|sled|hanger|scan beam|strut|mast/.test(name)) return M.alu;
-    if (/cleaning station/.test(name)) return M.orange;
-    if (/enclosure|gnss antenna/.test(name)) return M.white;
+    if (/ballscrew tower|carriage|rear battery/.test(name)) return M.blue;
+    if (/wet tank/.test(name)) return M.teal;
+    if (/rocker beam|axle bracket|diff yoke|diff pivot|rail|sled|hanger|scan beam|scan strut|mast|canopy post|bumper|air reservoir/.test(name)) return M.alu;
+    if (/cleaning cartridge/.test(name)) return M.orange;
+    if (/solar shade canopy|gnss antenna/.test(name)) return M.white;
+    if (/compute box|dry FOC/.test(name)) return M.dark;
     return M.body;
   }
 
@@ -307,14 +311,14 @@ export function buildRover(view) {
     return spin;
   }
 
-  const BEAM = /^(wheel|hub motor|axle bracket|rocker beam)$/;
-  const DIFF = /^(differential bar|diff link)$/;
-  const MOVING = /^(carriage|probe extension|soil probe head|needle)$/;
-  const LINK_X = DIM.diff.x;
-  const LINK_H = DIM.beam.z0 + DIM.beam.h - DIM.pivot.z;
+  const BEAM = /^(wheel|axle bracket|rocker beam|diff yoke)\b/;
+  const DIFF = /^differential bar$/;
+  const MOVING = /^(carriage|extension rod|probe head|needle)\b/;
+  const CARTRIDGE = /^cleaning cartridge$/;
 
   const root = new THREE.Group();
   const probe = new THREE.Group();
+  const cartridge = new THREE.Group();
   const diff = new THREE.Group();
   const beams = { left: new THREE.Group(), right: new THREE.Group() };
   const wheels = [];
@@ -327,24 +331,24 @@ export function buildRover(view) {
   for (const p of parts(0)) {
     const at3 = p.kind === "box" ? p.a : p.c;
     if (BEAM.test(p.name)) {
-      const beam = at3[1] > 0 ? beams.left : beams.right;
-      if (p.name === "hub motor") continue;
-      if (p.name === "wheel") {
+      const beam = p.group === "left" || at3[1] > 0 ? beams.left : beams.right;
+      if (p.name.startsWith("wheel")) {
         const w = wheelAssembly(p);
         wheels.push(w);
         into(beam, w);
       } else into(beam, partMesh(p));
     } else if (DIFF.test(p.name)) into(diff, partMesh(p));
+    else if (CARTRIDGE.test(p.name)) cartridge.add(partMesh(p));
     else (MOVING.test(p.name) ? probe : root).add(partMesh(p));
   }
-  root.add(probe, diff, beams.left, beams.right);
+  root.add(probe, cartridge, diff, beams.left, beams.right);
   view.scene.add(root);
 
   const lift = new THREE.Vector3();
   return {
     root,
-    /** Place the rover on the ground and update live tire/chassis dust & rain weathering. */
-    pose(here, travel, ground, { vwc = 0.22, rainWet = 0 } = {}) {
+    /** Place the rover on the ground and update live tire/chassis dust, weathering & cartridge slide. */
+    pose(here, travel, ground, { vwc = 0.22, rainWet = 0, cartridgeOpen = 0 } = {}) {
       const c = Math.cos(here.th);
       const s = Math.sin(here.th);
       // Slight tire sinkage into soft wet soil matches the GPU rut displacement!
@@ -360,10 +364,11 @@ export function buildRover(view) {
       root.position.copy(at(here.x, here.y, (r.z + DIM.pivot.z) * MM)).sub(lift);
       beams.left.rotation.z = r.left.rel;
       beams.right.rotation.z = r.right.rel;
-      const rise = LINK_X * Math.sin(r.left.rel) + LINK_H * (Math.cos(r.left.rel) - 1);
-      diff.rotation.x = Math.asin(rise / DIM.beam.y);
+      diff.rotation.x = Math.atan2(DIM.diff.x * Math.sin(r.left.rel), DIM.diff.yBar);
       for (const w of wheels) w.rotation.z = -(w.userData.left ? here.rollL : here.rollR) / WHEEL_R;
       probe.position.y = -travel * MM;
+      // Lateral rod-only cartridge slides +Y in rover coords (-Z in Three.js) clear of the probe head.
+      cartridge.position.z = -cartridgeOpen * DIM.cartridge.slideStrokeMm * MM;
 
       envUniforms.uRoverRainWet.value = rainWet;
       envUniforms.uRoverSoilWet.value = THREE.MathUtils.clamp((vwc - 0.15) / 0.24 + rainWet * 0.45, 0, 1);

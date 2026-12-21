@@ -53,6 +53,8 @@ export const QUALITY = {
 /** Sun direction (in the photo's frame) and horizon colour, read from the sky's pixels. */
 function readSky(image) {
   const { data, width: w, height: h } = image;
+  const isHalf = data instanceof Uint16Array;
+  const val = (idx) => (isHalf ? THREE.DataUtils.fromHalfFloat(data[idx]) : data[idx]);
   let best = -1;
   let bi = 0;
   const horizon = [0, 0, 0];
@@ -61,15 +63,18 @@ function readSky(image) {
     const elevation = 90 - ((row + 0.5) / h) * 180;
     for (let x = 0; x < w; x++) {
       const i = (row * w + x) * 4;
-      const lum = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+      const r = val(i);
+      const g = val(i + 1);
+      const b = val(i + 2);
+      const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
       if (lum > best) {
         best = lum;
         bi = row * w + x;
       }
       if (elevation < 4) {
-        horizon[0] += data[i];
-        horizon[1] += data[i + 1];
-        horizon[2] += data[i + 2];
+        horizon[0] += r;
+        horizon[1] += g;
+        horizon[2] += b;
         hn++;
       }
     }
@@ -85,7 +90,8 @@ function readSky(image) {
 /** The sky for IBL lighting: sun disc capped and lower hemisphere filled with warm arid earth bounce. */
 function lightingSky(image, horizon) {
   const { data, width: w, height: h } = image;
-  const out = new Float32Array(data);
+  const isHalf = data instanceof Uint16Array;
+  const out = new Float32Array(w * h * 4);
   const ground = [0.50, 0.36, 0.24].map((c, i) => c * [horizon.r, horizon.g, horizon.b][i] * 0.65);
   for (let row = 0; row < h; row++) {
     for (let x = 0; x < w; x++) {
@@ -94,10 +100,23 @@ function lightingSky(image, horizon) {
         out[i] = ground[0];
         out[i + 1] = ground[1];
         out[i + 2] = ground[2];
+        out[i + 3] = 1;
         continue;
       }
-      const lum = 0.2126 * out[i] + 0.7152 * out[i + 1] + 0.0722 * out[i + 2];
-      if (lum > SUN_CAP) for (let c = 0; c < 3; c++) out[i + c] *= SUN_CAP / lum;
+      let r = isHalf ? THREE.DataUtils.fromHalfFloat(data[i]) : data[i];
+      let g = isHalf ? THREE.DataUtils.fromHalfFloat(data[i + 1]) : data[i + 1];
+      let b = isHalf ? THREE.DataUtils.fromHalfFloat(data[i + 2]) : data[i + 2];
+      const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      if (lum > SUN_CAP) {
+        const s = SUN_CAP / lum;
+        r *= s;
+        g *= s;
+        b *= s;
+      }
+      out[i] = r;
+      out[i + 1] = g;
+      out[i + 2] = b;
+      out[i + 3] = 1;
     }
   }
   const tex = new THREE.DataTexture(out, w, h, THREE.RGBAFormat, THREE.FloatType);
@@ -194,8 +213,8 @@ export async function createView(D, qualityName = "medium") {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 6000);
 
-  // Sky and image-based light.
-  const hdr = await new HDRLoader().setDataType(THREE.FloatType).loadAsync(SKY);
+  // Sky and image-based light (HalfFloatType halves CPU/GPU HDR texture RAM vs FloatType).
+  const hdr = await new HDRLoader().setDataType(THREE.HalfFloatType).loadAsync(SKY);
   const { sun: sunInPhoto, horizon } = readSky(hdr.image);
   hdr.mapping = THREE.EquirectangularReflectionMapping;
   scene.background = hdr;
@@ -234,39 +253,53 @@ export async function createView(D, qualityName = "medium") {
   const skyVeil = createSkyVeil();
   scene.add(skyVeil.mesh);
 
-  // Post-processing (Medium and High).
-  const target = new THREE.WebGLRenderTarget(viewport.clientWidth, viewport.clientHeight, { type: THREE.HalfFloatType, samples: 4 });
-  const composer = new EffectComposer(renderer, target);
-  composer.addPass(new RenderPass(scene, camera));
-  const gtao = new GTAOPass(scene, camera, viewport.clientWidth, viewport.clientHeight);
-  gtao.blendIntensity = 0.85;
-  // Exclude alpha-tested foliage cards, sky veil, and transparent particles from GTAO's solid
-  // normal/depth override pass so transparent card corners never cast rectangular AO halos on the sky.
+  // Lazy post-processing pipeline: allocated only when Medium/High quality is active.
   const gtaoSkip = new Set([skyVeil.mesh]);
-  const rawGtaoRender = gtao.render.bind(gtao);
-  gtao.render = (r, w, rb, d, m) => {
-    const prev = [];
-    for (const obj of gtaoSkip) {
-      prev.push([obj, obj.visible]);
-      obj.visible = false;
-    }
-    rawGtaoRender(r, w, rb, d, m);
-    for (const [obj, vis] of prev) obj.visible = vis;
-  };
-  composer.addPass(gtao);
-  composer.addPass(new OutputPass());
-  const grade = new ShaderPass(GradeShader);
-  composer.addPass(grade);
+  let composer = null;
+  let gtao = null;
+  let grade = null;
+  let postTarget = null;
+  function ensurePost() {
+    if (composer) return;
+    const w = Math.max(1, viewport.clientWidth);
+    const h = Math.max(1, viewport.clientHeight);
+    postTarget = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 });
+    composer = new EffectComposer(renderer, postTarget);
+    composer.addPass(new RenderPass(scene, camera));
+    gtao = new GTAOPass(scene, camera, w, h);
+    gtao.blendIntensity = 0.85;
+    // Exclude alpha-tested foliage cards, sky veil, and transparent particles from GTAO's solid
+    // normal/depth override pass so transparent card corners never cast rectangular AO halos on the sky.
+    const rawGtaoRender = gtao.render.bind(gtao);
+    gtao.render = (r, wr, rb, d, m) => {
+      const prev = [];
+      for (const obj of gtaoSkip) {
+        prev.push([obj, obj.visible]);
+        obj.visible = false;
+      }
+      rawGtaoRender(r, wr, rb, d, m);
+      for (const [obj, vis] of prev) obj.visible = vis;
+    };
+    composer.addPass(gtao);
+    composer.addPass(new OutputPass());
+    grade = new ShaderPass(GradeShader);
+    composer.addPass(grade);
+  }
 
   let q = QUALITY[qualityName] ?? QUALITY.medium;
   const resize = () => {
-    camera.aspect = viewport.clientWidth / Math.max(1, viewport.clientHeight);
+    const w = viewport.clientWidth;
+    const h = viewport.clientHeight;
+    if (w < 1 || h < 1) return; // hidden tab or collapsed container
+    camera.aspect = w / h;
     camera.updateProjectionMatrix();
     const ratio = Math.min(devicePixelRatio, q.pixelRatio);
     renderer.setPixelRatio(ratio);
-    renderer.setSize(viewport.clientWidth, viewport.clientHeight);
-    composer.setPixelRatio(ratio);
-    composer.setSize(viewport.clientWidth, viewport.clientHeight);
+    renderer.setSize(w, h);
+    if (composer && q.post) {
+      composer.setPixelRatio(ratio);
+      composer.setSize(w, h);
+    }
   };
   function setQuality(name) {
     q = QUALITY[name] ?? q;
@@ -276,6 +309,7 @@ export async function createView(D, qualityName = "medium") {
       sun.shadow.map = null;
     }
     if (q.post) {
+      ensurePost();
       gtao.updateGtaoMaterial({ radius: 0.24, distanceExponent: 1.35, thickness: 1.15, scale: 1.0, samples: q.aoSamples });
       gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
     }
@@ -350,8 +384,10 @@ export async function createView(D, qualityName = "medium") {
     if (windDir) skyVeil.uniforms.uWindDir.value.copy(windDir);
 
     // Subtle filmic grade warmth shift
-    grade.uniforms.uWarmth.value = THREE.MathUtils.lerp(0.025 + dryHaze * 0.025 + lowSun * 0.02, -0.02, cloud);
-    grade.uniforms.uSaturation.value = THREE.MathUtils.lerp(1.05, 0.92, cloud);
+    if (grade) {
+      grade.uniforms.uWarmth.value = THREE.MathUtils.lerp(0.025 + dryHaze * 0.025 + lowSun * 0.02, -0.02, cloud);
+      grade.uniforms.uSaturation.value = THREE.MathUtils.lerp(1.05, 0.92, cloud);
+    }
   }
 
   return {
@@ -370,7 +406,7 @@ export async function createView(D, qualityName = "medium") {
     },
     aimShadows,
     render() {
-      if (q.post) composer.render();
+      if (q.post && composer) composer.render();
       else renderer.render(scene, camera);
     },
   };

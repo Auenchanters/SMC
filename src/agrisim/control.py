@@ -83,6 +83,8 @@ def drive_segment(
     max_steps: int = 100_000,
 ) -> list[RoverState]:
     """States after each dt step until the segment end is reached (excludes the input state)."""
+    if not (math.isfinite(dt) and dt > 0.0):
+        raise ValueError(f"drive_segment requires finite dt > 0, got {dt}")
     out: list[RoverState] = []
     for _ in range(max_steps):
         if follower.done(state, start, end):
@@ -99,15 +101,20 @@ def densify(
     """Poses filled in so consecutive ones are at most `ds` m and `dth` rad apart, and the index
     of the original pose each one starts from. Checks on sampled poses (plant contacts, lane
     coverage) would otherwise miss what happens between two far-apart samples."""
-    p = np.atleast_2d(np.asarray(p, dtype=np.float64))
+    arr = np.asarray(p, dtype=np.float64)
+    if arr.size == 0:
+        return arr.reshape(0, 3), np.arange(0, dtype=np.intp)
+    p = np.atleast_2d(arr)
     if len(p) < 2:
-        return p, np.arange(len(p))
+        return p, np.arange(len(p), dtype=np.intp)
     step = np.diff(p, axis=0)
     step[:, 2] = (step[:, 2] + np.pi) % (2 * np.pi) - np.pi
     n = np.maximum(
         1,
         np.ceil(np.maximum(np.hypot(step[:, 0], step[:, 1]) / ds, np.abs(step[:, 2]) / dth) - 1e-9),
     ).astype(np.intp)
+    if bool((n == 1).all()):
+        return p, np.arange(len(p), dtype=np.intp)
     src = np.repeat(np.arange(len(step)), n)
     frac = np.concatenate([np.arange(k) / k for k in n])
     out = p[src] + step[src] * frac[:, None]

@@ -60,8 +60,8 @@ export function createTerrain(D, { low = false } = {}) {
     return across * along;
   }
 
-  /** Ground height in metres at field point (x, y). Dynamic tire ruts are added on the GPU. */
-  function height(x, y) {
+  /** Ground height + ridge/pit summary at (x, y) without double bucket/noise lookups. */
+  function sampleVertex(x, y) {
     const r = ridge(x, y);
     const out = Math.max(-x, x - LX, -y, y - LY);
     const edge = 1 - smooth(1.6, MARGIN, out);
@@ -69,12 +69,24 @@ export function createTerrain(D, { low = false } = {}) {
     h += RIDGE.height * (0.82 + 0.36 * (n.value2(x * 0.45, y * 2.2 + 7) * 0.5 + 0.5)) * r;
     h += n.fbm(x * 5.5, y * 5.5, 3) * (0.011 + 0.012 * r);
     h += Math.max(0, n.fbm(x * 17 + 3, y * 17, 2)) * 0.011;
-    for (const p of bucket.get(key(x, y)) ?? []) {
-      const d2 = (x - p.x) ** 2 + (y - p.y) ** 2;
-      if (d2 < p.r * p.r) h -= p.d * (1 - d2 / (p.r * p.r)) ** 2;
+    let pitSum = 0;
+    const list = bucket.get(key(x, y));
+    if (list) {
+      for (const p of list) {
+        const d2 = (x - p.x) ** 2 + (y - p.y) ** 2;
+        const r2 = p.r * p.r;
+        if (d2 < r2) {
+          const w = (1 - d2 / r2) ** 2;
+          h -= p.d * w;
+          pitSum += w * (p.d / 0.03);
+        }
+      }
     }
     if (out > 0.35) h += 0.16 * smooth(0.35, 1.35, out) - 0.16 * smooth(1.35, MARGIN, out);
-    return h;
+    return { h, r, out, pitSum };
+  }
+  function height(x, y) {
+    return sampleVertex(x, y).h;
   }
 
   const step = low ? 0.1 : 0.05;
@@ -88,18 +100,11 @@ export function createTerrain(D, { low = false } = {}) {
     for (let i = 0; i < nx; i++) {
       const x = -MARGIN + i * step;
       const k = j * nx + i;
-      const hy = height(x, y);
+      const { h: hy, r: rg, out, pitSum } = sampleVertex(x, y);
       pos[k * 3] = x;
       pos[k * 3 + 1] = hy;
       pos[k * 3 + 2] = -y;
-      const out = Math.max(-x, x - LX, -y, y - LY);
-      const rg = ridge(x, y);
       furrow[k] = out > 0.35 ? 2 : 1 - rg;
-      let pitSum = 0;
-      for (const p of bucket.get(key(x, y)) ?? []) {
-        const d2 = (x - p.x) ** 2 + (y - p.y) ** 2;
-        if (d2 < p.r * p.r) pitSum += (1 - d2 / (p.r * p.r)) ** 2 * (p.d / 0.03);
-      }
       depression[k] = Math.min(1, (1 - rg) * 0.35 + pitSum * 0.85 + Math.max(0, -hy * 4.5));
     }
   }

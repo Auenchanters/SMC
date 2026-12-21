@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1188" height="840" viewBox="0 0 1188 840">
+  <rect width="1188" height="840" fill="#ffffff"/>
+  <rect x="20" y="20" width="1148" height="800" fill="none" stroke="#0f172a" stroke-width="2"/>
+  <line x1="20" y1="74" x2="1168" y2="74" stroke="#0f172a" stroke-width="1.2"/>
+  <text x="36" y="54" font-family="Segoe UI, sans-serif" font-size="22" font-weight="700" fill="#0f172a">AGRIROVER V3 · SHEET 2/3 — PROBE TOWER, CLEANING CARTRIDGE & ELECTRICAL SAFETY</text>
+  <text x="1152" y="54" text-anchor="end" font-family="Segoe UI, sans-serif" font-size="12" fill="#475569">ISO 2768-m · 34.1 kg · 640×392×672 mm</text>
+  
+  <g font-family="Segoe UI, sans-serif" font-size="13" fill="#1e293b">
+    <text x="40" y="108" font-weight="700" font-size="15">Geared Ballscrew Probe Tower (100 mm Depth)</text>
+    <text x="40" y="132">• 5:1 planetary geared NEMA 17 closed-loop stepper w/ holding brake + sealed 1204 rolled ballscrew</text>
+    <text x="40" y="154">• Push / Pull rating: 280 N / 220 N vs 229 N dry crust &amp; 107 N wet clay pull-out</text>
+    <text x="40" y="176">• 500 N inline button load cell + Belleville stone-strike compliance (replaces StallGuard guessing)</text>
+    <text x="40" y="198">• 3× Ø3.5 mm 17-4PH H900 rods: 294 N single-rod Euler buckling (883 N combined)</text>
+    <text x="40" y="220">• Dual-end dust bellows + stainless strip seal covering BOTH above and below carriage</text>
+    <text x="40" y="242">• Dual ground sensor: IP67 ultrasonic + mechanical whisker feeler (sun-immune vs VL53L1X)</text>
+
+    <text x="40" y="294" font-weight="700" font-size="15">Side-Sliding Cleaning Cartridge &amp; Pulsed Air/Water Hydraulics</text>
+    <text x="40" y="320">• Cartridge slides +52 mm clear on Y-axis so Ø36 mm probe head NEVER forces open Ø3.5 mm wipers</text>
+    <text x="40" y="344">• Pulsed air knife: 0.6 L 8-bar Al tank (5 bar op), 0.4 s blast (1.63 g/pulse)</text>
+    <text x="40" y="368">• 25 W IP65 mini-compressor (10 µm pleated intake filter) recharges in 11.3 s during drive</text>
+    <text x="40" y="392">• Dedicated water spray: 2 mL / 0.4 s → 8.49 m/s exit jet (vs v2's 0.42 m/s dribble)</text>
+    <text x="40" y="416">• Cycle time: 21.3 s base, 23.9 s avg @ 15% wet (includes Level 2 retry + Level 3 wash)</text>
+
+    <text x="40" y="468" font-weight="700" font-size="15">Electrical Protection &amp; Safety Architecture</text>
+    <text x="40" y="494">• 12S2P 32700 LiFePO4 (38.4 V nom, 12.0 Ah, 460.8 Wh) — usable 70% (323 Wh) ≈ 6.7 surveys/charge</text>
+    <text x="40" y="518">• Fault coordination: 30.25 A worst-case (32.4 V) &lt; 40 A BMS &lt; 45 A main fuse + branch PTCs</text>
+    <text x="40" y="542">• Dual-pole E-STOP contactor cuts ALL drive, probe, Y-rail, scan-arm &amp; pump power (supercap UPS keeps CM5 alive 10 s)</text>
+    <text x="40" y="566">• 12× IP67 M12/Deutsch DT bulkheads strictly separating power/PWM from isolated RS485 probe</text>
+    <text x="40" y="590">• Amber strobe + pre-move buzzer + &gt;20° IMU tilt interlock + regen braking clamp resistor</text>
+  </g>
+  <rect x="820" y="756" width="348" height="64" fill="#f8fafc" stroke="#0f172a" stroke-width="1"/>
+  <text x="832" y="778" font-family="Segoe UI, sans-serif" font-size="11" font-weight="700" fill="#0f172a">TEAM AUENCHANTERS · SMC ROVER V3</text>
+  <text x="832" y="796" font-family="Segoe UI, sans-serif" font-size="10" fill="#334155">Single source: hardware/rover-v3/model.mjs (pre-S0 bench sign-off)</text>
+  <text x="832" y="810" font-family="Segoe UI, sans-serif" font-size="10" fill="#64748b">Alloy: 6061-T6 (5 mm side plates, 4 mm gussets/decks)</text>
+</svg>

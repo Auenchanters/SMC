@@ -2,7 +2,7 @@
    {target: CSS selector or null for a centred card, title, text, enter: optional function run before the step}.
    Everything but the target is dimmed and blurred; the clear hole moves from part to part. */
 const Tour = (() => {
-  let steps = [], key = '', i = 0, open = false, lastFocus = null;
+  let steps = [], key = '', i = 0, open = false, lastFocus = null, onEnd = null, placeTimer = null;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const app = document.getElementById('app');
   const veil = document.createElement('div'); veil.className = 'tour-veil';
@@ -67,13 +67,17 @@ const Tour = (() => {
       if (b.top < 64 || b.bottom > 56 + room) el.scrollIntoView({ block: phone || b.height > room ? 'start' : 'center', behavior: 'auto' });
       if (phone) scrollBy(0, -64);
     }
-    place(); setTimeout(place, 60); /* again once layout settles after the scroll */
+    if (placeTimer !== null) clearTimeout(placeTimer);
+    place();
+    placeTimer = setTimeout(() => { placeTimer = null; if (open) place(); }, 60); /* again once layout settles after the scroll */
     $t('tourNext').focus({ preventScroll: true });
   }
   function close(done) {
-    open = false; document.documentElement.classList.remove('touring'); app.inert = false;
+    if (placeTimer !== null) { clearTimeout(placeTimer); placeTimer = null; }
+    open = false; ring.style.opacity = 0;
+    document.documentElement.classList.remove('touring'); app.inert = false;
     if (done) try { localStorage.setItem(key, '1'); } catch (e) {}
-    if (steps.onEnd) steps.onEnd();
+    if (onEnd) onEnd();
     (lastFocus || document.body).focus?.();
   }
   $t('tourNext').onclick = () => i === steps.length - 1 ? close(true) : go(i + 1);
@@ -94,7 +98,7 @@ const Tour = (() => {
   new ResizeObserver(() => open && place()).observe(document.body); /* fonts or content changing the layout */
   return {
     start(cfg, at = 0) {
-      steps = cfg.steps; steps.onEnd = cfg.onEnd; key = cfg.key; open = true; lastFocus = document.activeElement;
+      steps = cfg.steps.slice(); onEnd = cfg.onEnd ?? null; key = cfg.key; open = true; lastFocus = document.activeElement;
       document.documentElement.classList.add('touring'); app.inert = true;
       for (let j = 0; j < at; j++) steps[j].enter?.(); /* a later start still sets up the page as the earlier steps would */
       go(at);

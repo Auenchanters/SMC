@@ -8,7 +8,7 @@ const FOLLOW_OFFSET = new THREE.Vector3(-1.48, 0.91, 0.46); // behind the robot 
 const DRONE = { radius: 5.2, height: 4.4, turn: 0.07 }; // m, m, rad per second of wall time
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 
-export function createCamera(view, D) {
+export function createCamera(view, D, { onChange } = {}) {
   const { camera, renderer } = view;
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -16,6 +16,7 @@ export function createCamera(view, D) {
   controls.maxPolarAngle = THREE.MathUtils.degToRad(87);
   controls.minDistance = 0.6;
   controls.maxDistance = 140;
+  if (onChange) controls.addEventListener("change", onChange);
   const focus = new THREE.Vector3();
   let mode = "follow";
   let flight = null;
@@ -75,11 +76,13 @@ export function createCamera(view, D) {
       flight = null;
     },
     distance: () => camera.position.distanceTo(controls.target),
-    update(now, roverPosition, dt) {
+    update(now, roverPosition, dt, playing = true) {
       focus.copy(roverPosition);
       focus.y += 0.25;
-      if (mode === "drone" && !still.matches) droneAngle += DRONE.turn * dt;
+      if (mode === "drone" && playing && !still.matches) droneAngle += DRONE.turn * dt;
+      let busy = mode === "drone" && playing && !still.matches;
       if (flight) {
+        busy = true;
         const f = flight.ms ? Math.min(1, (now - flight.start) / flight.ms) : 1;
         const e = f < 0.5 ? 2 * f * f : 1 - (-2 * f + 2) ** 2 / 2;
         const target = tracking() ? focus : flight.t1;
@@ -95,7 +98,10 @@ export function createCamera(view, D) {
         controls.target.add(shift);
         camera.position.add(shift);
       }
+      const prevPx = camera.position.x + camera.position.y + camera.position.z;
       controls.update();
+      const postPx = camera.position.x + camera.position.y + camera.position.z;
+      return busy || Math.abs(postPx - prevPx) > 1e-4;
     },
   };
 }

@@ -1,0 +1,12 @@
+# AgriRover V3 footprint and realistic cleaning/probe timing (hardware/rover-v3/CALCULATIONS.md).
+extends: ../demo.yaml
+
+rover:
+  width: 0.392              # 336 mm track + 56 mm tyre (fits demo.yaml 1.2 m rows w/ 50 mm margin)
+  length: 0.640             # rear bumper -302 mm to front scan beam +338 mm
+  max_speed: 0.5            # PLACEHOLDER: calibrate on soft tilled loam
+  max_yaw_rate: 0.8         # PLACEHOLDER: calibrate
+  safety_margin: 0.05
+
+probe:
+  insertion_time_s: 23.9    # V3 avg cycle: 21.3 s base + 15% wet (L2 restroke 8.5 s + L3 wash 9.0 s)

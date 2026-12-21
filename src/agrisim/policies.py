@@ -197,7 +197,7 @@ class MoistureSeeker:
         mean, var = pred
         # Scale the mean to make the exponential effective (approx 0.1 to 0.4 VWC)
         scale = 0.2
-        score = var * np.exp(-mean / scale)
+        score = var * np.exp(-np.clip(mean, -10.0, 10.0) / scale)
         return _best(score, ctx.visited)
 
 
@@ -255,8 +255,11 @@ class DistanceOverVariance:
         f = self.cfg.field
         s = math.sqrt(f.length_x * f.width_y / self.CELLS)
         nx = math.ceil(f.length_x / s)
+        ny = math.ceil(f.width_y / s)
         x, y = ctx.site_xy[:, 0], ctx.site_xy[:, 1]
-        cell = ((f.width_y - y) // s * nx + np.minimum(x // s, nx - 1)).astype(np.int64)
+        cx = np.clip((x // s).astype(np.int64), 0, nx - 1)
+        cy = np.clip(((f.width_y - y) // s).astype(np.int64), 0, ny - 1)
+        cell = cy * nx + cx
         free = ~ctx.visited & ~np.isin(cell, list(self._spent))
         if not free.any():  # every cell has had its task: start another pass
             self._spent.clear()
@@ -266,7 +269,11 @@ class DistanceOverVariance:
         open_cells = np.unique(cell[free])
         top = open_cells[np.argsort(-mean[open_cells], kind="stable")[: self.SHORTLIST]]
         tasks = np.array([_best(np.where(cell == c, var, -np.inf), ~free) for c in top])
-        keep = var[tasks] >= 0.75 * float(np.median(var[var > 0]))
+        pos_var = var[var > 0]
+        if pos_var.size:
+            keep = var[tasks] >= 0.75 * float(np.median(pos_var))
+        else:
+            keep = np.zeros(len(tasks), dtype=bool)
         self._spent.update(int(c) for c in top[~keep])
         if keep.any():  # all dropped: bid on them anyway (their robots would idle instead)
             tasks, top = tasks[keep], top[keep]
@@ -301,10 +308,16 @@ class MutualInformation:
             return cov(np.linalg.norm(p[:, None, :] - q[None, :, :], axis=2))
 
         k_ua = k(u, a)
-        sol = np.linalg.lstsq(k(a, a), k_ua.T, rcond=None)[0]
+        k_aa = k(a, a)
+        jitter = max(float(cov(np.zeros(1))[0]) * 1e-8, 1e-12)
+        sol = np.linalg.lstsq(k_aa + jitter * np.eye(len(a)), k_ua.T, rcond=None)[0]
         given_probed = np.maximum(cov(np.zeros(1))[0] - (k_ua * sol.T).sum(axis=1), 0.0)
         k_uu = k(u, u)
-        prec = np.linalg.inv(k_uu + 1e-6 * float(k_uu[0, 0]) * np.eye(len(u)))
+        diag_j = max(float(k_uu[0, 0]) * 1e-6, 1e-12)
+        try:
+            prec = np.linalg.inv(k_uu + diag_j * np.eye(len(u)))
+        except np.linalg.LinAlgError:
+            return _best(given_probed, ctx.visited)
         given_rest = 1.0 / np.maximum(np.diag(prec), 1e-12)  # Schur complement
         return int(free[np.argmax(given_probed / given_rest)])
 
@@ -402,12 +415,17 @@ def acquisition(cfg: SimConfig, ctx: Context) -> tuple[FloatArray, FloatArray] |
     gx, gy = np.meshgrid(np.arange(0.5, f.length_x, 1.0), np.arange(0.5, f.width_y, 1.0))
     cells = np.column_stack([gx.ravel(), gy.ravel()])
     psill = float(cov(np.array([1e-9]))[0])  # the smooth part of the sill
+    if psill <= 1e-12:
+        return None
     nugget = max(float(cov(np.zeros(1))[0]) - psill, 1e-6 * psill)
 
     def k(p: FloatArray, q: FloatArray) -> FloatArray:
         return cov(np.maximum(np.linalg.norm(p[:, None, :] - q[None, :, :], axis=2), 1e-9))
 
-    chol = np.linalg.cholesky(k(a, a) + nugget * np.eye(len(a)))
+    try:
+        chol = np.linalg.cholesky(k(a, a) + nugget * np.eye(len(a)))
+    except np.linalg.LinAlgError:
+        return None
 
     def lsolve(b: FloatArray) -> FloatArray:
         return np.asarray(solve_triangular(chol, b, lower=True), dtype=np.float64)

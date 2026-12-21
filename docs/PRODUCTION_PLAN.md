@@ -8,16 +8,17 @@ Verified against the tree, not assumed:
 
 | Capability | State |
 |---|---|
-| Simulated field, probe, rover, mapping, metrics | works (`src/agrisim`, 21 modules) |
+| Simulated field, probe, rover, mapping, metrics | works (`src/agrisim`, 23 modules) |
 | CLI: `run`, `view`, `bench`, `suite`, `gate`, `train`, `eval` | works |
-| agribench v1: 8 tasks, 11 baselines, 2 oracles, fresh-field protocol | works; entry 78.5, below state of the art |
+| agribench v1: 8 tasks, 12 real baselines, 2 oracles, fresh-field protocol | works; entry **75.2** (full tier `6690e33`), below state of the art |
+| Run store (`src/agrisim/store.py`, WAL SQLite) & verdict rules (`src/agrisim/verdict.py`) | works for local & Space runs; multi-farm schema/migrations not started |
+| Web simulator & console (`huggingface_space/app.py`, Space `Auenchanters/SMC`) | works (ephemeral Space disk; no paid persistent volume) |
+| Public hydrology fit (`scripts/calibrate_cookfarm.py`, `docs/CALIBRATION.md`) | done (daily Cook Farm rain-fed network); sub-hour drip calibration not done |
 | Mission packaging (`ai_agronomist/run_mission.py` → folder) | works, verified end to end |
-| AI debrief (Ollama, computed verdict, validation) | works (`ai_agronomist/write_debrief.py`) |
-| Control panel | Streamlit single-user (`ai_agronomist/control_centre_app.py`) |
-| Real probe readings in | **nothing** |
+| AI debrief (Ollama `qwen3.5:4b`, computed verdict, validation) | works (`ai_agronomist/write_debrief.py`) |
+| Legacy local control panel | Streamlit single-user (`ai_agronomist/control_centre_app.py`) |
+| Real probe readings from our own tomato plot | **nothing** — every tomato-field number is still a PLACEHOLDER |
 | Real rover link (serial, radio, MQTT) | **nothing** |
-| Persistent store (database) | **nothing** — each run is an orphan folder of CSV/JSON |
-| Probe calibration from lab samples | **nothing** — every soil and probe number is a PLACEHOLDER |
 | Multi-farm, multi-user, auth | **nothing** |
 | Irrigation plan as a deliverable | **nothing** |
 

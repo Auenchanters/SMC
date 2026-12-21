@@ -1,4 +1,3 @@
-@import url('/viewer/theme.css');
 .top { position: sticky; top: 0; z-index: 8; display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 14px; background: var(--well); border-bottom: 1px solid var(--line) }
 .brand { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; letter-spacing: .025em; text-decoration: none }
 .brand small { font-weight: 400; letter-spacing: normal }
@@ -35,6 +34,7 @@
   transition:left var(--t-move) var(--in),top var(--t-move) var(--in)}
 .touring .tour-veil{opacity:1;pointer-events:auto}
 .touring .tour-card{display:block}
+:root:not(.touring) .tour-ring{opacity:0!important}
 .tour-card.centre{left:50%!important;top:50%!important;transform:translate(-50%,-50%);width:420px}
 .tour-card.swap h2,.tour-card.swap p{animation:tour-in var(--t-move) var(--in)}
 @keyframes tour-in{from{transform:translateY(8px);opacity:0}}

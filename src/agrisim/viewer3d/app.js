@@ -21,7 +21,6 @@ import * as THREE from "three";
 
 const $ = (id) => document.getElementById(id);
 const query = new URLSearchParams(location.search);
-const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 // A frame, or 60 ms in a background tab (which gets no frames), so loading never stalls.
 const nextFrame = () => new Promise((ok) => (requestAnimationFrame(ok), setTimeout(ok, 60)));
 // The loading screen ticks off each real step; the browser gets a frame to show it.
@@ -93,7 +92,7 @@ async function buildScene() {
     marks: buildMarkers(view, D, wind),
   }));
   marks.colour(moistureColour);
-  const cam = createCamera(view, D);
+  const cam = createCamera(view, D, { onChange: () => wake() });
   $("showRover").onchange = (e) => (rover.root.visible = e.target.checked);
   $("showMarks").onchange = (e) => (marks.visible = e.target.checked);
   $("showPath").onchange = (e) => (marks.trail.visible = e.target.checked);
@@ -193,9 +192,18 @@ addEventListener("keydown", (e) => {
 
 let lastNow = performance.now();
 let firstFrame = true;
-// Respect prefers-reduced-motion idle pause; otherwise keep gentle live wind/water/dust alive while visible.
+// Pause-and-idle aware loop: when paused with no camera movement, layer fade, or UI input,
+// skip WebGL rendering to save GPU/battery and keep wind, rain, ripples, and particles frozen.
 let renderUntil = 0;
-const wake = () => { renderUntil = performance.now() + 2000; };
+let wasHidden = document.hidden;
+let prevT = -1;
+const wake = () => { renderUntil = performance.now() + 800; };
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    wasHidden = true;
+    wake();
+  }
+});
 addEventListener("pointermove", (e) => { if (e.buttons) wake(); });
 for (const type of ["pointerdown", "wheel", "keydown", "change", "resize", "click"]) {
   addEventListener(type, wake, { passive: true });
@@ -205,39 +213,56 @@ new ResizeObserver(wake).observe($("viewport"));
 let lastTime = -1;
 
 function frame(now) {
-  const dt = Math.min(0.1, (now - lastNow) / 1000);
-  if (play.playing || play.t !== lastTime) wake();
-  const liveAmbient = !reducedMotion.matches && !document.hidden;
-  if (!liveAmbient && now > renderUntil && cam?.mode !== "drone") {
-    lastNow = now;
+  const rawMs = Math.max(0, now - lastNow);
+  const dt = Math.min(0.1, rawMs / 1000);
+  lastNow = now;
+  if (wasHidden) {
+    wasHidden = false;
     requestAnimationFrame(frame);
     return;
   }
-  if (world) tuneQuality(now - lastNow);
+  const scrubbed = play.consumeScrub();
+  if (play.playing || scrubbed || play.t !== lastTime) wake();
+  const mustRender = firstFrame || play.playing || scrubbed || play.t !== lastTime || now <= renderUntil;
+  if (document.hidden || !mustRender) {
+    requestAnimationFrame(frame);
+    return;
+  }
+  if (world && play.playing && rawMs < 500) tuneQuality(rawMs);
   play.step(dt);
-  lastNow = now;
   const t = play.t;
+  const largeJump = prevT >= 0 && Math.abs(t - prevT) > 2.0;
   lastTime = t;
+  prevT = t;
   const here = D.pathAt(t);
   const state = D.stopAt(t);
   const k = D.readingsBy(t);
 
   if (selected != null && selected >= k) select(null);
-  hud.status(t, state, here, k);
+  hud.status(t, state, here, k, scrubbed);
   hud.points(k, selected);
   play.show(k);
   map.draw(t, k, here, now);
   if (world) {
-    const wallSeconds = now / 1000;
-    const rainState = rain.update(t, k, cam.controls.target, wallSeconds);
-    wind.update(wallSeconds, rainState);
+    if (scrubbed || largeJump) {
+      particles.reset();
+      marks.resetEffects();
+    }
+    const envTime = play.envTime;
+    const envDt = play.envDt;
+    const rainState = rain.update(t, k, cam.controls.target, envTime);
+    wind.update(envTime, rainState);
     tracks.update(t, here, state);
     const localVwc = D.moistureAt(here.x, here.y, t);
-    rover.pose(here, state ? state.travel : 0, D.ground, { vwc: localVwc, rainWet: rainState.wetness });
+    rover.pose(here, state ? state.travel : 0, D.ground, {
+      vwc: localVwc,
+      rainWet: rainState.wetness,
+      cartridgeOpen: state?.cartridgeOpen ?? 0,
+    });
     particles.update({
       t,
-      dt: play.playing ? dt : 0,
-      wallSeconds,
+      dt: play.playing ? envDt : 0,
+      simAnimSeconds: envTime,
       here,
       state,
       rainState,
@@ -245,10 +270,11 @@ function frame(now) {
     });
     const camDist = cam.distance();
     field.soilUniforms.uTintAmount.value = THREE.MathUtils.clamp(camDist / 10, 0.38, 1);
-    scatter.update(wallSeconds);
-    marks.update({ t, now, state, k, here, markScale: THREE.MathUtils.clamp(camDist / 7, 1, 3.5) });
-    layers.paint(k, now);
-    cam.update(now, rover.root.position, dt);
+    scatter.update(envTime);
+    marks.update({ t, envTime, envDt, playing: play.playing, scrubbed, state, k, markScale: THREE.MathUtils.clamp(camDist / 7, 1, 3.5) });
+    marks.setTrailIndex(here.index);
+    if (layers.paint(k, now)) wake();
+    if (cam.update(now, rover.root.position, dt, play.playing)) wake();
     hud.tags(rover.root.position);
     view.aimShadows(cam.controls.target, camDist);
     view.render();
@@ -284,6 +310,18 @@ window.viewer = {
   openHelp: hud.openHelp,
   get t() {
     return play.t;
+  },
+  get envTime() {
+    return play.envTime;
+  },
+  get envScale() {
+    return play.envScale;
+  },
+  get playing() {
+    return play.playing;
+  },
+  get windSpeed() {
+    return wind?.speed ?? 0;
   },
   get selected() {
     return selected;

@@ -146,8 +146,11 @@ def replay(res: RunResult, n_frames: int = 160):  # type: ignore[no-untyped-def]
 
 def strategies_figure(cfg: SimConfig, model: Path | None, budget: int) -> Figure:
     names = [*STRATEGIES, *([LEARNED] if model else [])]
-    fig = Figure(figsize=(15, 7.4), layout="constrained", facecolor="white")
-    axes = fig.subplots(2, 3)
+    total = len(names) + 1  # strategies plus hidden truth panel
+    cols = 4
+    rows = (total + cols - 1) // cols
+    fig = Figure(figsize=(4.2 * cols, 3.6 * rows), layout="constrained", facecolor="white")
+    axes = fig.subplots(rows, cols)
     res = None
     for ax, name in zip(axes.flat, names, strict=False):
         res = run_survey(cfg, SEED, name, budget=budget, model=model)
@@ -163,7 +166,7 @@ def strategies_figure(cfg: SimConfig, model: Path | None, budget: int) -> Figure
         )
     for ax in axes.flat[len(names) + 1 :]:
         ax.set_axis_off()
-    last = axes.flat[len(names)] if len(names) < 6 else None
+    last = axes.flat[len(names)] if len(names) < rows * cols else None
     if last is not None and res is not None:
         lo, hi = cfg.soil.vwc_clip
         f = cfg.field
@@ -185,7 +188,8 @@ def strategies_figure(cfg: SimConfig, model: Path | None, budget: int) -> Figure
 
 
 def results_figure(csv_path: Path) -> Figure:
-    rows = list(csv.DictReader(csv_path.open(encoding="utf-8")))
+    with csv_path.open(encoding="utf-8", newline="") as fh:
+        rows = list(csv.DictReader(fh))
     by = defaultdict(list)
     for r in rows:
         by[r["strategy"]].append(r)

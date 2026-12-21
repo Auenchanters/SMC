@@ -9,6 +9,26 @@ export const pct = (v) => `${(v * 100).toFixed(1)}%`;
 export const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
+const sharedLoader = new THREE.TextureLoader();
+const baseTextures = new Map();
+/** Cached TextureLoader wrapper: one HTTP fetch and decoded image per path, independent repeat/wrap. */
+export function loadTex(renderer, path, { srgb = false, repeat = null } = {}) {
+  let base = baseTextures.get(path);
+  if (!base) {
+    base = sharedLoader.load(path);
+    baseTextures.set(path, base);
+  }
+  const tex = repeat ? base.clone() : base;
+  if (repeat) {
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeat[0], repeat[1]);
+    tex.needsUpdate = true;
+  }
+  if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return tex;
+}
+
 /** A seeded random stream, so the scenery looks the same on every load. */
 export function mulberry(seed) {
   return () => {
@@ -70,7 +90,7 @@ export async function loadSurvey(url) {
   }
 
   // Probe stops: the rover stands still for `ins` seconds and the reading is final at probe.t.
-  // One cycle of the hardware model (28 s) is played over that window.
+  // One dry cycle of the hardware model (21.3 s in rover-v3) is played over that window.
   const ins = S.probe_time_s;
   const C = cycle();
   const stops = S.probes.map((p, i) => ({ ...p, i, start: p.t - ins, reveal: p.t - ins + (ins * C.t3) / C.t6 }));
@@ -212,7 +232,11 @@ export async function loadSurvey(url) {
     pathAt,
     stops,
     stopAt,
-    readingsBy: (t) => stops.filter((s) => s.reveal <= t).length,
+    readingsBy: (t) => {
+      let c = 0;
+      for (let i = 0; i < stops.length; i++) if (stops[i].reveal <= t) c++;
+      return c;
+    },
     truthAt: (k) => (S.truth_k ? S.truth_k[k] : S.truth),
     moistureBracket,
     moistureAt,

@@ -20,12 +20,14 @@ Claude must never appear as an author, committer or contributor of this reposito
 |---|---|
 | `src/agrisim/` | The simulator package, one job per module: `config` (YAML models and validation), `field`, `soil` (hidden truth), `weather` (rain, drying, the physical soil model, drip), `sensor`, `rover`, `planning`, `control`, `safety`, `mapping`, `metrics` (may read the truth), `verdict` (the verdict from `configs/verdict_rules.yaml`), `store` (the run store: run folders plus a SQLite index), `policies` (every probing strategy), `sim` (`run_survey`), `bench`, `suite` (agribench), `env` (Gymnasium, PPO), `io`, `viz` (Rerun, map colours), `view3d` and `viewer3d/` (3D replay), `cli` |
 | `tests/` | pytest, files named after what they test; `test_robustness.py` holds the regressions from reviews |
-| `configs/` | `demo.yaml` and `scenarios/*.yaml` (each one `extends:` the demo) |
+| `configs/` | `demo.yaml`, `verdict_rules.yaml`, and `scenarios/*.yaml` (each one `extends:` the demo or a frozen world) |
+| `design/` | Design specifications (`DESIGN.md`) and HTML/image mockups |
+| `models/` | Trained RL policy artifacts (`ppo_v1/`) |
 | `benchmarks/` | agribench: `README.md` (protocol), `solution.yaml` (our entry), `v1/` (frozen) |
 | `ai_agronomist/` | The AI debrief layer, outside the package: `write_debrief.py`, `run_mission.py`, `control_centre_app.py` (Streamlit), `demo_pipeline.py`, `setup_models.bat`, `modelfiles/`. Run its scripts from the repository root |
 | `huggingface_space/` | The app (Space `Auenchanters/SMC`, and the laptop): `app.py` (`gr.Server`: pages plus JSON routes), `web/` (the Simulator and Console pages), a trimmed `requirements.txt`, the Space `README.md`. Deploy with `scripts/deploy_huggingface_space.py`, which adds `src/agrisim` and `configs/` |
 | `scripts/` | One-off tools: `calibrate_cookfarm.py`, `soil_timelapse.py`, `make_media.py`, `demo_video/`, the demo and licence-check scripts |
-| `hardware/` | Rover designs in Node.js; most files are generated from `model.mjs` |
+| `hardware/` | Rover designs in Node.js; `rover-v3/` (production-intent design mirrored in `viewer3d/` and audited in CI), `rover-v2/` (superseded concept), `rover-v1/` (first draft) |
 | `docs/` | `CALIBRATION.md`, `FUTURE_SCOPE.md`, `PRODUCTION_PLAN.md`, `LLM_COMPARISON.md`, `pitch/` (funding pitch and low-cost prototype plan) |
 | `examples/` | Saved outputs of past runs. Nothing reads them; do not search or edit them |
 | `runs/`, `mission_packages/` | Outputs of your own runs, gitignored |
@@ -39,7 +41,7 @@ To scan fast:
 ## What this repo is
 `agrisim`: a pure-Python simulator of a planted tomato field where a small rover drives inter-row lanes without touching plants, probes soil moisture, and reconstructs a moisture grid plus an uncertainty grid. It also exposes a Gymnasium environment for training adaptive probing. Layer A only; no ROS or Gazebo code in this package.
 
-`hardware/rover-v2/` is the current physical rover design, and `hardware/rover-v1/` the superseded first one. Both are in Node.js, not part of the Python package. Each folder's `model.mjs` is its single source of truth: the drawings, `CALCULATIONS.md` (v2) and the anatomy HTML figures (both) are generated from it, so never edit them by hand. Rebuild, audit and commit them as described in each folder's README; CI fails if they are stale. The 3D replay (`src/agrisim/viewer3d/`) builds its rover from a copy of the v2 `model.mjs`: copy it after every v2 model change (a test checks). Never edit the vendored three.js in `viewer3d/vendor/`.
+`hardware/rover-v3/` is the current production-intent physical rover design, superseding `hardware/rover-v2/` (concept) and `hardware/rover-v1/` (first draft). All three are in Node.js, not part of the Python package. Each folder's `model.mjs` is its single source of truth: the drawings, `CALCULATIONS.md`, blueprints, and anatomy HTML figures are generated from it, so never edit them by hand. Rebuild, audit and commit them as described in each folder's README; CI fails if they are stale. The 3D replay (`src/agrisim/viewer3d/`) builds its rover from a copy of `hardware/rover-v3/model.mjs`: copy it after every v3 model change (a test checks). Never edit the vendored three.js in `viewer3d/vendor/`.
 
 ## Platform (hard rule)
 - Primary platform: **Windows (x86-64)**, run from PowerShell. Everything must install and run natively on Windows with no WSL, Docker or compiler toolchain. Linux must also work (CI).
@@ -84,6 +86,6 @@ A task is done only when ruff, mypy, pytest and the licence gate all pass. A cha
 
 ## Do not
 - Do not add ROS, Gazebo, Unity, Isaac or Fields2Cover code in this phase.
-- Web app code lives only in `huggingface_space/`: one `gr.Server` app (`app.py`) and plain HTML, CSS and JS pages in `huggingface_space/web/` (direction C, `design/DESIGN.md`). No React or other front-end build step, no front-end package manager.
+- Web app code lives in `huggingface_space/` (one `gr.Server` app `app.py` and plain HTML, CSS and JS pages in `huggingface_space/web/`, direction C, `design/DESIGN.md`; no React or front-end build step). The legacy local Streamlit operator page stays in `ai_agronomist/control_centre_app.py`.
 - Do not weaken or delete tests to make them pass; fix the code or record the issue in the ExecPlan.
-- Do not claim results in docs that were not produced by `agrisim bench`.
+- Do not claim results in docs that were not produced by `agrisim bench` or `agrisim suite`.

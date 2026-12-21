@@ -6,7 +6,7 @@ import { clock, pct } from "./data.js";
 import { swatch } from "./layers.js";
 
 const $ = (id) => document.getElementById(id);
-const LIFT_ROBOT = new THREE.Vector3(0, 0.62, 0); // label heights above the ground
+const LIFT_ROBOT = new THREE.Vector3(0, 0.72, 0); // label heights above the ground (clears v3 672 mm tower)
 const LIFT_NEXT = new THREE.Vector3(0, 0.3, 0);
 const PHASES = ["lowering", "inserting", "reading", "retracting", "air blast", "air check"];
 const PHASE = {
@@ -130,10 +130,10 @@ export function createHud(D, view, marks) {
     }, 4200);
   }
   let lastT = 0;
-  function fireEvents(t) {
+  function fireEvents(t, scrubbed) {
     const step = t - lastT;
-    if (step < 0 || step >= 30) toasts.replaceChildren();
-    if (step > 0 && step < 30) for (const e of events) if (e.t > lastT && e.t <= t) toast(e.kind, e.text);
+    if (scrubbed || step < 0) toasts.replaceChildren();
+    else if (step > 0 && step < 120) for (const e of events) if (e.t > lastT && e.t <= t) toast(e.kind, e.text);
     lastT = t;
   }
 
@@ -178,6 +178,7 @@ export function createHud(D, view, marks) {
   });
 
   const projected = new THREE.Vector3();
+  const tagPos = new THREE.Vector3();
   function placeTag(el, world, show) {
     projected.copy(world).project(view.camera);
     const visible = show && projected.z < 1 && Math.abs(projected.x) < 1.05 && Math.abs(projected.y) < 1.05;
@@ -199,18 +200,20 @@ export function createHud(D, view, marks) {
     tags(roverPosition) {
       const robot = $("tagRobot");
       const next = $("tagNext");
-      placeTag(robot, roverPosition.clone().add(LIFT_ROBOT), $("showRover").checked && view.camera.position.distanceTo(roverPosition) > 4);
-      placeTag(next, marks.nextRing.position.clone().add(LIFT_NEXT), marks.nextRing.visible);
+      tagPos.copy(roverPosition).add(LIFT_ROBOT);
+      placeTag(robot, tagPos, $("showRover").checked && view.camera.position.distanceTo(roverPosition) > 4);
+      tagPos.copy(marks.nextRing.position).add(LIFT_NEXT);
+      placeTag(next, tagPos, marks.nextRing.visible);
       // Almost there: the two labels would overlap, so only the robot's stays.
       const near = Math.hypot(parseFloat(robot.style.left) - parseFloat(next.style.left), parseFloat(robot.style.top) - parseFloat(next.style.top)) < 70;
       if (near && robot.style.display === "block") next.style.display = "none";
     },
-    status(t, state, here, k) {
+    status(t, state, here, k, scrubbed = false) {
       const progress = `${Math.floor(t / D.T_END * 100)}%`;
       if ($("progress").textContent !== progress) $("progress").textContent = progress;
       const position = `X ${here.x.toFixed(2)} m   Y ${here.y.toFixed(2)} m   ${Math.round(here.th * 180 / Math.PI + 360) % 360}°`;
       if ($("position").textContent !== position) $("position").textContent = position;
-      fireEvents(t);
+      fireEvents(t, scrubbed);
       drawTrend(k);
       const readings = stops.slice(0, k).filter(s => s.v != null);
       const valid = readings.length;

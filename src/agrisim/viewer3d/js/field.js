@@ -2,7 +2,7 @@
 // dryland surrounding terrain (replacing the flat green square), drip tape with emitter collars,
 // weathered farm perimeter posts, and multi-branch dryland trees with feathery alpha-tested foliage.
 import * as THREE from "three";
-import { at } from "./data.js";
+import { at, loadTex } from "./data.js";
 import { makeNoise } from "./noise.js";
 import { createTerrain, soilMaterial } from "./terrain.js";
 import { WIND_GLSL } from "./wind.js";
@@ -32,8 +32,7 @@ function buildAridSurroundings(view, D, terrain, soilUniforms) {
     const rxInner = hx0 * ca * sqScale;
     const ryInner = hy0 * sa * sqScale;
     const rad = Math.pow(rFrac, 1.85) * OUTER;
-    const blend = Math.min(1, rFrac * 2.4);
-    const x = cx + rxInner + (ca * rad - rxInner * 0) * blend + ca * rad * (1 - blend);
+    const x = cx + rxInner + ca * rad;
     const y = cy + ryInner + sa * rad;
     // Rolling dryland hills & dunes rising naturally far from the farm plot
     const distOut = Math.max(0, Math.max(-x - M, x - (LX + M), -y - M, y - (LY + M)));
@@ -67,12 +66,7 @@ function buildAridSurroundings(view, D, terrain, soilUniforms) {
   geo.computeVertexNormals();
 
   // Multi-scale anti-tiled desert/dryland shader loading dry_ground_01 directly + sharing cracked_red_ground
-  const load = new THREE.TextureLoader();
-  const aniso = view.renderer.capabilities.getMaxAnisotropy();
-  const dryCol = load.load("assets/soil/dry_ground_01_color.jpg");
-  dryCol.wrapS = dryCol.wrapT = THREE.RepeatWrapping;
-  dryCol.colorSpace = THREE.SRGBColorSpace;
-  dryCol.anisotropy = aniso;
+  const dryCol = loadTex(view.renderer, "assets/soil/dry_ground_01_color.jpg", { srgb: true, repeat: [1, 1] });
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.94, metalness: 0 });
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uDryCol = { value: dryCol };
@@ -195,10 +189,7 @@ export function buildField(view, D, tracks, { low = false } = {}) {
   scene.add(main);
 
   // Weathered wooden corner/boundary fence posts around the field bund for authentic farm scale
-  const load = new THREE.TextureLoader();
-  const barkCol = load.load("assets/wood/bark_brown_02_color.jpg");
-  barkCol.colorSpace = THREE.SRGBColorSpace;
-  barkCol.wrapS = barkCol.wrapT = THREE.RepeatWrapping;
+  const barkCol = loadTex(renderer, "assets/wood/bark_brown_02_color.jpg", { srgb: true, repeat: [1, 1] });
   const postMat = new THREE.MeshStandardMaterial({ map: barkCol, roughness: 0.94, color: 0xc9b498 });
   const postGeo = new THREE.CylinderGeometry(0.036, 0.044, 1.05, 7).translate(0, 0.48, 0);
   const postSpots = [];
@@ -317,18 +308,10 @@ export function buildTrees(view, D, wind, { low = false } = {}) {
   const TREES = low ? 26 : 44;
   const CLUSTERS = low ? 7 : 11;
 
-  const load = new THREE.TextureLoader();
-  const barkCol = load.load("assets/wood/bark_brown_02_color.jpg");
-  barkCol.colorSpace = THREE.SRGBColorSpace;
-  barkCol.wrapS = barkCol.wrapT = THREE.RepeatWrapping;
-  barkCol.repeat.set(1, 3);
-  const barkNor = load.load("assets/wood/bark_brown_02_normal.jpg");
-  barkNor.wrapS = barkNor.wrapT = THREE.RepeatWrapping;
-  barkNor.repeat.set(1, 3);
-
-  const leafCol = load.load("assets/foliage/tree_leaf_albedo.png");
-  leafCol.colorSpace = THREE.SRGBColorSpace;
-  const leafNor = load.load("assets/foliage/tree_leaf_normal.jpg");
+  const barkCol = loadTex(view.renderer, "assets/wood/bark_brown_02_color.jpg", { srgb: true, repeat: [1, 3] });
+  const barkNor = loadTex(view.renderer, "assets/wood/bark_brown_02_normal.jpg", { repeat: [1, 3] });
+  const leafCol = loadTex(view.renderer, "assets/foliage/tree_leaf_albedo.png", { srgb: true });
+  const leafNor = loadTex(view.renderer, "assets/foliage/tree_leaf_normal.jpg");
 
   const trunkMat = new THREE.MeshStandardMaterial({
     map: barkCol,

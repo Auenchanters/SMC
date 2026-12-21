@@ -4,7 +4,7 @@
 // 5-point green calyxes on trusses, yellow star tomato blossoms, and bark-textured stakes.
 // Every plant stays strictly inside the canopy radius the simulator uses for plant contact.
 import * as THREE from "three";
-import { at as atField } from "./data.js";
+import { at as atField, loadTex } from "./data.js";
 import { WIND_GLSL } from "./wind.js";
 
 function mergeGeometries(list) {
@@ -165,15 +165,9 @@ function flowerGeometry() {
 
 /** Apply hierarchical GPU wind sway + backlit SSS + rain clearcoat wetness to tomato leaves. */
 function createLeafMaterials(renderer, wind) {
-  const load = new THREE.TextureLoader();
-  const aniso = renderer.capabilities.getMaxAnisotropy();
-  const albedo = load.load("assets/foliage/tomato_leaf_albedo.png");
-  albedo.colorSpace = THREE.SRGBColorSpace;
-  albedo.anisotropy = aniso;
-  const normal = load.load("assets/foliage/tomato_leaf_normal.jpg");
-  normal.anisotropy = aniso;
-  const rtt = load.load("assets/foliage/tomato_leaf_rtt.jpg");
-  rtt.anisotropy = aniso;
+  const albedo = loadTex(renderer, "assets/foliage/tomato_leaf_albedo.png", { srgb: true });
+  const normal = loadTex(renderer, "assets/foliage/tomato_leaf_normal.jpg");
+  const rtt = loadTex(renderer, "assets/foliage/tomato_leaf_rtt.jpg");
 
   const windVertexPatch = (shader) => {
     Object.assign(shader.uniforms, wind.uniforms);
@@ -194,8 +188,8 @@ function createLeafMaterials(renderer, wind) {
           // Hierarchical bending: whole-canopy push + high-frequency leaflet tip flutter
           float hWeight = clamp(instOrigin.y * 0.95, 0.08, 1.15);
           float flex = 0.22 + 0.78 * aFlex * aFlex;
-          vec3 worldOffset = vec3(g.x, -length(g) * 0.28, g.y) * hWeight * flex * 0.075;
-          float flutter = sin(uWindTime * (5.2 + uWindStrength * 2.8) + phase * 3.1 + position.x * 7.0) * 0.011 * aFlex * uWindStrength;
+          vec3 worldOffset = vec3(g.x, -length(g) * 0.24, g.y) * hWeight * flex * 0.052;
+          float flutter = sin(uWindTime * (2.4 + uWindStrength * 1.3) + phase * 3.1 + position.x * 7.0) * 0.007 * aFlex * uWindStrength;
           worldOffset.y += flutter;
           // Transform world displacement into instance local space
           mat3 invInst = transpose(mat3(instanceMatrix));
@@ -413,14 +407,8 @@ export function buildPlants(view, D, wind, { low = false } = {}) {
   const stemMesh = new THREE.InstancedMesh(branchingStemGeometry(), stemMat, stems.length);
 
   // Stakes: real Poly Haven bark-textured wooden poles, uneven heights & natural lean.
-  const load = new THREE.TextureLoader();
-  const barkCol = load.load("assets/wood/bark_brown_02_color.jpg");
-  barkCol.colorSpace = THREE.SRGBColorSpace;
-  barkCol.wrapS = barkCol.wrapT = THREE.RepeatWrapping;
-  barkCol.repeat.set(1, 4);
-  const barkNor = load.load("assets/wood/bark_brown_02_normal.jpg");
-  barkNor.wrapS = barkNor.wrapT = THREE.RepeatWrapping;
-  barkNor.repeat.set(1, 4);
+  const barkCol = loadTex(view.renderer, "assets/wood/bark_brown_02_color.jpg", { srgb: true, repeat: [1, 4] });
+  const barkNor = loadTex(view.renderer, "assets/wood/bark_brown_02_normal.jpg", { repeat: [1, 4] });
   const stakeGeo = new THREE.CylinderGeometry(0.009, 0.0135, 1, 7, 5).translate(0, 0.5, 0);
   {
     const p = stakeGeo.attributes.position;

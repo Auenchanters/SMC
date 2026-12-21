@@ -13,6 +13,7 @@ import yaml
 from matplotlib.figure import Figure
 
 if TYPE_CHECKING:
+    from agrisim.config import SimConfig
     from agrisim.sim import RunResult
 
 
@@ -62,9 +63,21 @@ def metrics_dict(result: "RunResult") -> dict[str, Any]:
     return out
 
 
-def save_figure(result: "RunResult", path: Path) -> None:
-    from agrisim.viz import map_ranges  # local import keeps io free of rerun at import time
+def map_ranges(cfg: "SimConfig") -> dict[str, tuple[str, float, float]]:
+    """Fixed colour map and value range per map image, so frames and runs are comparable."""
+    lo, hi = cfg.soil.vwc_clip
+    if hi <= lo:  # equal clip bounds: still a usable colour range
+        lo, hi = lo - 0.01, hi + 0.01
+    s = cfg.soil.std_vwc or 0.01  # a flat field (std_vwc 0) still needs an error scale
+    return {
+        "truth": ("viridis", lo, hi),
+        "estimate": ("viridis", lo, hi),
+        "abs_error": ("magma", 0.0, 2 * s),
+        "variance": ("cividis", 0.0, (2 * s) ** 2),
+    }
 
+
+def save_figure(result: "RunResult", path: Path) -> None:
     f = result.cfg.field
     fig = Figure(figsize=(12, 8), layout="constrained")
     axes = fig.subplots(2, 2)

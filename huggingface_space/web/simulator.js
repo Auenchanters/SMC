@@ -9,10 +9,11 @@ const names = {
   'scenarios/cookfarm_fit.yaml': 'Cook Farm soil',
   'scenarios/monsoon_shower.yaml': 'Monsoon shower',
   'scenarios/rover_v2.yaml': 'Rover v2',
+  'scenarios/rover_v3.yaml': 'Rover v3',
 };
 const hints = {
   planned_survey: 'Cover the field first, then refine the map near dry areas.',
-  spatial_coverage: 'Probe where the map is most uncertain.',
+  spatial_coverage: 'Spread stops evenly across the field to lower map uncertainty.',
   moisture_seeker: 'Follow low readings to look for dry soil.',
 };
 const policyName = key => [...$('policy').options].find(o => o.value === key)?.text ?? key.replaceAll('_', ' ');
@@ -25,7 +26,7 @@ toggleSetup();
 
 async function api(url, options) {
   const response = await fetch(url, options);
-  const data = await response.json();
+  const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'HTTP ' + response.status);
   return data;
 }
@@ -82,8 +83,9 @@ function display(run, autoplay = false) {
   }
   rows('summary', info);
   const reason = run?.why;
+  const formatted = reason ? reason.split('; ').filter(Boolean).map(line => line[0].toUpperCase() + line.slice(1)).join('. ') : '';
   $('note').textContent = run
-    ? (reason ? reason.split('; ').map(line => line[0].toUpperCase() + line.slice(1)).join('. ') + '.' : 'All survey targets met.')
+    ? (formatted ? formatted + '.' : 'All survey targets met.')
     : 'Explore the replay, or start a survey with the settings above.';
   $('debrief').hidden = !run?.debrief;
   $('dtext').textContent = run?.debrief?.split('(AI-generated)').pop().split('\n---')[0].replaceAll('**', '').trim() ?? '';
@@ -112,9 +114,11 @@ $('survey').onsubmit = async event => {
   try {
     const {job} = await api('/api/runs', {method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(request)});
     let state;
+    const deadline = Date.now() + 180000;
     do {
+      if (Date.now() > deadline) throw new Error('Survey timed out.');
       await new Promise(resolve => setTimeout(resolve, 500));
-      state = await api('/api/jobs/' + job);
+      state = await api('/api/jobs/' + encodeURIComponent(job));
       $('job').textContent = state.state === 'queued' ? 'Waiting for the current survey to finish…' : 'Building the moisture maps for seed ' + state.seed + '…';
     } while (['running','queued'].includes(state.state));
     if (state.state === 'error') throw new Error(state.error);
@@ -143,6 +147,11 @@ async function init() {
   try {
     const {runs, fields, busy} = await api('/api/runs');
     for (const option of [...$('field').options]) if (!fields.includes(option.value)) option.remove();
+    for (const key of fields) {
+      if (![...$('field').options].some(o => o.value === key)) {
+        $('field').add(new Option(names[key] || key.replace(/^scenarios\/|\.yaml$/g, '').replaceAll('_', ' '), key));
+      }
+    }
     $('go').disabled = false;
     const latest = runs.length && await api('/api/run?id=' + encodeURIComponent(runs[0].id));
     if (!started) {

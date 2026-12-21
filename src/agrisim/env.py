@@ -225,24 +225,26 @@ def train(
     fns: list[Callable[[], gym.Env[Any, Any]]] = [make] * n_envs
     # Windows has no fork: subprocess envs must use spawn.
     venv: VecEnv = SubprocVecEnv(fns, start_method="spawn") if n_envs > 1 else DummyVecEnv(fns)
-    venv.seed(seed)
-    model = MaskablePPO(
-        "MlpPolicy",
-        venv,
-        n_steps=max(64, 1024 // n_envs),
-        batch_size=64,
-        ent_coef=0.01,
-        policy_kwargs={
-            "features_extractor_class": SmallCNN,
-            "features_extractor_kwargs": {"features_dim": 128},
-            "net_arch": {"pi": [256], "vf": [256]},
-        },
-        seed=seed,
-        device="cpu",
-        verbose=1,
-    )
-    model.learn(total_timesteps=timesteps)
-    venv.close()
+    try:
+        venv.seed(seed)
+        model = MaskablePPO(
+            "MlpPolicy",
+            venv,
+            n_steps=max(64, 1024 // n_envs),
+            batch_size=64,
+            ent_coef=0.01,
+            policy_kwargs={
+                "features_extractor_class": SmallCNN,
+                "features_extractor_kwargs": {"features_dim": 128},
+                "net_arch": {"pi": [256], "vf": [256]},
+            },
+            seed=seed,
+            device="cpu",
+            verbose=1,
+        )
+        model.learn(total_timesteps=timesteps)
+    finally:
+        venv.close()
     path = out / "model.zip"
     model.save(path)
     meta = {"timesteps": timesteps, "seed": seed, "budget": budget, "n_envs": n_envs}

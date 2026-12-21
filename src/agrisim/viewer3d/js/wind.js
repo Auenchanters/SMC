@@ -13,11 +13,11 @@ vec2 windGust(vec2 xz, float phase) {
   float proj = dot(xz, uWindDir);
   float crossP = dot(xz, vec2(-uWindDir.y, uWindDir.x));
   float t = uWindTime;
-  float front = sin(proj * 0.32 - t * (1.45 + uWindStrength * 0.75) + phase) * 0.54
-              + sin(proj * 0.74 - t * 2.65 + crossP * 0.42 + phase * 0.6) * 0.30
-              + sin(crossP * 1.35 + t * 3.8 + phase * 1.4) * 0.16;
-  float push = (0.36 + 0.64 * front) * uWindStrength;
-  vec2 perp = vec2(-uWindDir.y, uWindDir.x) * sin(t * 2.15 + proj * 0.55 + phase) * 0.18 * uWindStrength;
+  float front = sin(proj * 0.28 - t * (0.72 + uWindStrength * 0.32) + phase) * 0.58
+              + sin(proj * 0.62 - t * 1.28 + crossP * 0.35 + phase * 0.6) * 0.28
+              + sin(crossP * 1.05 + t * 1.75 + phase * 1.4) * 0.14;
+  float push = (0.30 + 0.70 * front) * uWindStrength;
+  vec2 perp = vec2(-uWindDir.y, uWindDir.x) * sin(t * 1.05 + proj * 0.45 + phase) * 0.14 * uWindStrength;
   return uWindDir * push + perp;
 }
 `;
@@ -38,29 +38,29 @@ export function createWind(D) {
   let curSpeed = baseSpeed;
   let curStrength = 0.35;
 
-  function update(wallSeconds, rainState) {
+  function update(simAnimSeconds, rainState) {
     const cloud = rainState?.cloud ?? 0;
     const rate = rainState?.rate ?? 0;
-    // Slight organic wind-direction meander over time
-    const drift = Math.sin(wallSeconds * 0.11) * 0.18 + Math.sin(wallSeconds * 0.27) * 0.08;
+    // Slight organic wind-direction meander over playback-coupled environment time
+    const drift = Math.sin(simAnimSeconds * 0.06) * 0.16 + Math.sin(simAnimSeconds * 0.14) * 0.06;
     const ang = baseAngle + drift;
     dir.set(Math.cos(ang), Math.sin(ang));
 
     // Storm gusts ramp wind speed cleanly during rain/monsoon
-    const stormBoost = cloud * 3.4 + Math.min(4.0, rate * 0.08);
-    const gustPulse = 0.82 + 0.32 * Math.sin(wallSeconds * 0.52) + 0.18 * Math.sin(wallSeconds * 1.29 + 1.4);
+    const stormBoost = cloud * 2.6 + Math.min(2.8, rate * 0.06);
+    const gustPulse = 0.84 + 0.24 * Math.sin(simAnimSeconds * 0.28) + 0.12 * Math.sin(simAnimSeconds * 0.68 + 1.4);
     curSpeed = (baseSpeed + stormBoost) * gustPulse;
-    curStrength = THREE.MathUtils.clamp(curSpeed / 5.2, 0.22, 1.85);
+    curStrength = THREE.MathUtils.clamp(curSpeed / 5.4, 0.18, 1.35);
 
-    uniforms.uWindTime.value = wallSeconds;
+    uniforms.uWindTime.value = simAnimSeconds;
     uniforms.uWindStrength.value = curStrength;
     uniforms.uSurfaceWetness.value = rainState?.wetness ?? 0;
   }
 
   /** CPU-side wind velocity (m/s in three.js XZ plane) at world (x, z) for dust & splash physics. */
-  function velocityAt(x, z, wallSeconds) {
+  function velocityAt(x, z, simAnimSeconds) {
     const proj = x * dir.x + z * dir.y;
-    const g = 0.72 + 0.38 * Math.sin(proj * 0.32 - wallSeconds * (1.45 + curStrength * 0.75));
+    const g = 0.72 + 0.34 * Math.sin(proj * 0.28 - simAnimSeconds * (0.72 + curStrength * 0.32));
     const spd = curSpeed * g;
     return { vx: dir.x * spd, vz: dir.y * spd, speed: spd };
   }

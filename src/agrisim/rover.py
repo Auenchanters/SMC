@@ -21,6 +21,8 @@ def wrap_angle(a: float) -> float:
 
 def step(state: RoverState, v: float, w: float, dt: float, cfg: RoverConfig) -> RoverState:
     """Advance one step with speed and yaw-rate limits (midpoint heading integration)."""
+    if not (math.isfinite(v) and math.isfinite(w) and math.isfinite(dt) and dt >= 0.0):
+        raise ValueError(f"rover.step requires finite v, w and dt >= 0 (got {v}, {w}, {dt})")
     v = max(-cfg.max_speed, min(cfg.max_speed, v))  # scalar min/max: np.clip is 10x slower here
     w = max(-cfg.max_yaw_rate, min(cfg.max_yaw_rate, w))
     mid = state.theta + 0.5 * w * dt

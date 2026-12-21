@@ -10,25 +10,12 @@ from matplotlib import colormaps
 
 from agrisim.config import SimConfig
 from agrisim.field import FieldLayout
+from agrisim.io import map_ranges as map_ranges
 from agrisim.rover import RoverState, footprint
 from agrisim.sensor import ProbeReading
 
 FloatArray = npt.NDArray[np.float64]
 U8Array = npt.NDArray[np.uint8]
-
-
-def map_ranges(cfg: SimConfig) -> dict[str, tuple[str, float, float]]:
-    """Fixed colour map and value range per map image, so frames and runs are comparable."""
-    lo, hi = cfg.soil.vwc_clip
-    if hi <= lo:  # equal clip bounds: still a usable colour range
-        lo, hi = lo - 0.01, hi + 0.01
-    s = cfg.soil.std_vwc or 0.01  # a flat field (std_vwc 0) still needs an error scale
-    return {
-        "truth": ("viridis", lo, hi),
-        "estimate": ("viridis", lo, hi),
-        "abs_error": ("magma", 0.0, 2 * s),
-        "variance": ("cividis", 0.0, (2 * s) ** 2),
-    }
 
 
 MAP_NAMES = {

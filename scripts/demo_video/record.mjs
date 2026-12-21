@@ -6,10 +6,10 @@
 //   node scripts/demo_video/record.mjs d-view      only this segment
 // Each segment is driven beat by beat (narration.json): a beat lasts as long as its voice.
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { dirname, extname, join, normalize, resolve } from "node:path";
+import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -60,10 +60,17 @@ const beatsFile = () => JSON.parse(readFileSync(join(WORK, "beats.json"), "utf-8
 function serveViewer() {
   const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".css": "text/css", ".jpg": "image/jpeg", ".png": "image/png" };
   const server = createServer((req, res) => {
-    const path = decodeURIComponent(new URL(req.url, "http://x").pathname);
+    let path;
+    try {
+      path = decodeURIComponent(new URL(req.url, "http://x").pathname);
+    } catch {
+      res.writeHead(400).end();
+      return;
+    }
     const [root, rest] = path.startsWith("/work/") ? [WORK, path.slice(6)] : [VIEWER, path.slice(1) || "index.html"];
-    const file = normalize(join(root, rest));
-    if (!file.startsWith(root) || !existsSync(file)) {
+    const rootResolved = resolve(root);
+    const file = resolve(normalize(join(rootResolved, rest)));
+    if ((file !== rootResolved && !file.startsWith(rootResolved + sep)) || !existsSync(file) || !statSync(file).isFile()) {
       res.writeHead(404).end();
       return;
     }

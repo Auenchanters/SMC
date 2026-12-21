@@ -29,10 +29,11 @@ At the end of the mission, a local script will calculate the run summary:
 2. **Data Transfer**: The `runs/` folder is copied from the Pi to the Laptop.
 3. **Analysis**: `write_debrief.py` is executed on the transferred folder.
 
-## 4. Hardware Mapping
-| Sim Variable | Physical Component | Method |
+## 4. Hardware Mapping (Stage 0 Bench Kit vs AgriRover V3)
+| Sim Variable | Stage 0 Bench Kit (`prototype_kit_bom.csv`) | AgriRover V3 (`hardware/rover-v3/`) |
 | :--- | :--- | :--- |
-| `x_m, y_m` | Encoder + IMU | Dead Reckoning / Wheel Odometry |
-| `value_vwc` | Capacitive Probe | Analog-to-Digital Converter (ADC) |
-| `plant_contacts`| Ultrasonic/IR Sensors | Digital Pin Interrupts |
-| `mission_time` | System Clock | `time.time()` |
+| `x_m, y_m` | Wheel encoders + IMU (indoor dead reckoning) | 1000 CPR magnetic wheel encoders + IMU + GNSS mast |
+| `value_vwc` | Capacitive v1.2 via ADC (wiring test only) | Isolated RS485 3-rod Ø3.5 mm 17-4PH FDR probe (100 mm depth) |
+| `valid` | Bench switch / depth limit | 500 N inline button load cell + depth encoder |
+| `plant_contacts` | Bench ultrasonic/IR interrupt | IP65 2D safety/row lidar + ultrasonic/whisker ground sensor |
+| `mission_time` | Pi 5 system clock (`time.monotonic`) | Industrial CM5 + supercap UPS clean-shutdown logger |

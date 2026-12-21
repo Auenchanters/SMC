@@ -89,15 +89,16 @@ export function createLayers(D, field) {
       if (!fade) {
         data.set(to);
         field.tintTex.needsUpdate = true;
-        return;
+        return false;
       }
     }
-    if (fadeStart < 0) return;
+    if (fadeStart < 0) return false;
     const f = Math.min(1, (now - fadeStart) / FADE_MS);
     const e = 1 - (1 - f) ** 3;
     for (let i = 0; i < data.length; i++) data[i] = from[i] + (to[i] - from[i]) * e;
     field.tintTex.needsUpdate = true;
     if (f >= 1) fadeStart = -1;
+    return fadeStart >= 0;
   }
   function showInfo() {
     const L = LAYERS[layer];
@@ -112,7 +113,15 @@ export function createLayers(D, field) {
     const hi = L.stops[L.stops.length - 1][0];
     const x = (v) => ((v - lo) / (hi - lo)) * 100;
     bar.style.background = `linear-gradient(90deg, ${L.stops.map((s) => `${s[1]} ${x(s[0])}%`).join(", ")})`;
-    ticks.innerHTML = L.ticks().map(([v, label, mark]) => `<span class="${mark ? "mark" : ""}" style="left:${Math.min(92, Math.max(8, x(v)))}%">${label}</span>`).join("");
+    ticks.replaceChildren(
+      ...L.ticks().map(([v, label, mark]) => {
+        const span = document.createElement("span");
+        if (mark) span.className = "mark";
+        span.style.left = `${Math.min(92, Math.max(8, x(v)))}%`;
+        span.textContent = label;
+        return span;
+      }),
+    );
   }
   const api = {
     count: LAYERS.length,

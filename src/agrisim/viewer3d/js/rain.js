@@ -182,7 +182,7 @@ export function createRain(view, D, field, wind, { low = false } = {}) {
   view.scene.add(streaks.mesh, splashes.mesh);
 
   return {
-    update(t, k, centre, wallSeconds) {
+    update(t, k, centre, simAnimSeconds) {
       const rs = D.rainStateAt(t);
       const dripWet = D.dripWetAt(t);
       const rateNorm = Math.min(1, rs.rate / 32);
@@ -190,7 +190,7 @@ export function createRain(view, D, field, wind, { low = false } = {}) {
       // Update continuous GPU soil moisture & wetness/puddle/ripple/drip uniforms
       field.syncMoisture(t);
       const u = field.soilUniforms;
-      u.uTime.value = wallSeconds;
+      u.uTime.value = simAnimSeconds;
       u.uRainRate.value = rs.rate;
       u.uRainWetness.value = rs.wetness;
       u.uPonding.value = rs.ponding;
@@ -202,7 +202,7 @@ export function createRain(view, D, field, wind, { low = false } = {}) {
         t,
         cloud: rs.cloud,
         dryHaze,
-        wallSeconds,
+        wallSeconds: simAnimSeconds,
         windDir: wind.dir,
       });
 
@@ -213,7 +213,7 @@ export function createRain(view, D, field, wind, { low = false } = {}) {
       if (raining) {
         const activeDrops = Math.max(400, Math.round(streaks.maxCount * Math.min(1, 0.22 + rateNorm * 0.85)));
         streaks.geo.instanceCount = activeDrops;
-        streaks.uniforms.uTime.value = wallSeconds;
+        streaks.uniforms.uTime.value = simAnimSeconds;
         streaks.uniforms.uCentre.value.copy(centre);
         streaks.uniforms.uWindDir.value.copy(wind.dir);
         streaks.uniforms.uWindSpeed.value = wind.speed;
@@ -221,7 +221,7 @@ export function createRain(view, D, field, wind, { low = false } = {}) {
         streaks.uniforms.uSunDir.value.copy(view.sunDir);
 
         splashes.geo.instanceCount = Math.max(120, Math.round(splashes.maxCount * Math.min(1, 0.25 + rateNorm * 0.8)));
-        splashes.uniforms.uTime.value = wallSeconds;
+        splashes.uniforms.uTime.value = simAnimSeconds;
         splashes.uniforms.uCentre.value.copy(centre);
         splashes.uniforms.uRateNorm.value = rateNorm;
         splashes.uniforms.uGroundY.value = D.ground ? D.ground(centre.x, -centre.z) + 0.015 : 0.02;

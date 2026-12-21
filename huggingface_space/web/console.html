@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Console · SMC survey</title>
 <script src="/viewer/theme.js"></script>
+<link rel="stylesheet" href="/viewer/theme.css">
 <link rel="stylesheet" href="/web/app.css">
 <style>
 .wrap{max-width:1680px;margin:0 auto;padding:0 24px}
@@ -140,16 +141,16 @@ tbody tr[aria-selected=true]{background:var(--selected);box-shadow:inset 3px 0 0
 <script src="/web/tour.js"></script>
 <script>
 const $=id=>document.getElementById(id);
-const NAMES={planned_survey:'Planned survey',moisture_seeker:'Moisture seeker',spatial_coverage:'Spatial coverage',fixed_spacing:'Fixed spacing',fixed_plus_recheck:'Fixed + recheck',ppo:'PPO (learned)'};
-const FIELDS={'scenarios/drip_irrigation.yaml':'Drip-irrigated','demo.yaml':'Demo field','scenarios/rain_shower.yaml':'Rain shower','scenarios/hot_afternoon.yaml':'Hot afternoon'};
-const WORD={SUCCESS:'Success',PARTIAL:'Partly done',FAIL:'Failed'};
+const NAMES={planned_survey:'Planned survey',moisture_seeker:'Moisture seeker',spatial_coverage:'Spatial coverage',fixed_spacing:'Fixed spacing',fixed_plus_recheck:'Fixed + recheck',random:'Random',greedy_variance:'Greedy variance',greedy_variance_per_cost:'Variance / cost',recheck:'Recheck',moisturemapper_a1:'MoistureMapper A1',moisturemapper_a2:'MoistureMapper A2',dov:'DOV (DOVTD)',mi_greedy:'MI greedy',ppo:'PPO (learned)'};
+const FIELDS={'scenarios/drip_irrigation.yaml':'Drip-irrigated','demo.yaml':'Demo field','scenarios/rain_shower.yaml':'Rain shower','scenarios/hot_afternoon.yaml':'Hot afternoon','scenarios/censored_hard_soil.yaml':'Hard soil','scenarios/cookfarm_fit.yaml':'Cook Farm soil','scenarios/monsoon_shower.yaml':'Monsoon shower','scenarios/rover_v2.yaml':'Rover v2','scenarios/rover_v3.yaml':'Rover v3'};
+const WORD={SUCCESS:'Success',PARTIAL:'Partial',FAIL:'Failed'};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const f4=v=>v==null?"n/a":v.toFixed(4);
 const pct=v=>v==null?'n/a':Math.round(v*100)+'%';
-const field=r=>r.field?(FIELDS[r.field]||r.field.replace(/^scenarios\/|\.yaml$/g,'')):'seed '+r.seed;
-let RUNS=[], sel=null, RULES=null;
+const field=r=>r.field?(FIELDS[r.field]||r.field.replace(/^scenarios\/|\.yaml$/g,'').replaceAll('_',' ')):'seed '+r.seed;
+let RUNS=[], sel=null, RULES=null, toastTimer=null, filterTimer=null;
 async function api(url,opt){const r=await fetch(url,opt);const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(typeof j.detail==='string'?j.detail:Array.isArray(j.detail)?j.detail.map(d=>d.msg).join('; '):`HTTP ${r.status}`);return j}
-function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('on');setTimeout(()=>t.classList.remove('on'),2600)}
+function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('on');if(toastTimer)clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('on'),2600)}
 
 function rowOf(r){const m=r.metrics.map,u=r.metrics.run;return{...r,when:r.created.slice(0,16).replace('T',' '),rmse:m.rmse,dry:m.dry_recall,probes:u.probes_used,valid:u.valid_probes,contacts:u.plant_contacts,minutes:(u.mission_time_s/60).toFixed(1)}}
 
@@ -157,9 +158,9 @@ function stats(){
   const n=RUNS.length,c=v=>RUNS.filter(r=>r.verdict===v).length,e=RUNS.map(r=>r.rmse).filter(v=>v!=null).sort((a,b)=>a-b);
   const m=e.length,med=m?(m%2?e[(m-1)/2]:(e[m/2-1]+e[m/2])/2):null;
   $('span').textContent=n?`${RUNS[n-1].when.slice(0,10)} to ${RUNS[0].when.slice(0,10)} · simulator runs`:'No runs yet';
-  $('strip').innerHTML=[['Runs on record',n,'saved with config, seed and readings'],['Success',c('SUCCESS'),'met every rule'],['Partly done',c('PARTIAL'),'missed one rule or more'],
+  $('strip').innerHTML=[['Runs on record',n,'saved with config, seed and readings'],['Success',c('SUCCESS'),'met every rule'],['Partial',c('PARTIAL'),'missed one rule or more'],
     ['Plants hit',RUNS.reduce((a,r)=>a+r.contacts,0),'across all runs'],['Median map error',med==null?'–':med.toFixed(4),`${RUNS.reduce((a,r)=>a+r.probes,0).toLocaleString('en')} probe stops in all`]]
-    .map(([a,b,d])=>`<div><span class="over">${a}</span><b>${b}</b><span class="small">${d}</span></div>`).join('');
+    .map(([a,b,d])=>`<div><span class="over">${esc(a)}</span><b>${esc(b)}</b><span class="small">${esc(d)}</span></div>`).join('');
 }
 function render(){
   const q=$('q').value.trim().toLowerCase(),v=document.querySelector('#vf [aria-pressed=true]').dataset.v,p=$('pf').value;
@@ -167,33 +168,40 @@ function render(){
   $('count').textContent=`${shown.length} of ${RUNS.length}`;
   $('empty').hidden = shown.length > 0;
   $('empty').textContent = RUNS.length ? 'No surveys match these filters.' : 'Start a survey in Simulator to see the results here.';
-  $('rows').innerHTML=shown.map(r=>`<tr data-id="${esc(r.id)}" tabindex="0" aria-selected="${r.id===sel}"><td>${r.when}</td><td>${esc(field(r))}</td><td class="pol">${esc(NAMES[r.policy]||r.policy)}</td><td class="n">${r.probes}</td><td class="n col-valid">${r.valid}</td>
-<td class="n ${r.why.includes('map error')?'miss':''}">${f4(r.rmse)}</td><td class="n ${/dry/.test(r.why)?'miss':''}">${pct(r.dry)}</td><td class="n col-time">${r.minutes} min</td><td><span class="badge ${r.verdict}">${r.verdict}</span></td></tr>`).join('');
-  $('cards').innerHTML=shown.map(r=>`<li data-id="${esc(r.id)}" tabindex="0" aria-selected="${r.id===sel}"><b>${esc(NAMES[r.policy]||r.policy)}, ${esc(field(r))}</b><span class="badge ${r.verdict}">${r.verdict}</span><span class="small">${r.when} · ${r.probes} stops · error ${f4(r.rmse)}</span></li>`).join('');
-  document.querySelectorAll('[data-id]').forEach(e=>{e.onclick=()=>pick(e.dataset.id);e.onkeydown=ev=>{if(ev.key==='Enter')pick(e.dataset.id)}});
+  $('rows').innerHTML=shown.map(r=>`<tr data-id="${esc(r.id)}" tabindex="0" aria-selected="${r.id===sel}"><td>${esc(r.when)}</td><td>${esc(field(r))}</td><td class="pol">${esc(NAMES[r.policy]||r.policy)}</td><td class="n">${esc(r.probes)}</td><td class="n col-valid">${esc(r.valid)}</td>
+<td class="n ${(r.why||'').includes('map error')?'miss':''}">${f4(r.rmse)}</td><td class="n ${/dry/.test(r.why||'')?'miss':''}">${pct(r.dry)}</td><td class="n col-time">${esc(r.minutes)} min</td><td><span class="badge ${esc(r.verdict)}">${esc(r.verdict)}</span></td></tr>`).join('');
+  $('cards').innerHTML=shown.map(r=>`<li data-id="${esc(r.id)}" tabindex="0" aria-selected="${r.id===sel}"><b>${esc(NAMES[r.policy]||r.policy)}, ${esc(field(r))}</b><span class="badge ${esc(r.verdict)}">${esc(r.verdict)}</span><span class="small">${esc(r.when)} · ${esc(r.probes)} stops · error ${f4(r.rmse)}</span></li>`).join('');
 }
+const pickFrom=e=>{const el=e.target.closest('[data-id]');if(el)pick(el.dataset.id)};
+const keyFrom=e=>{if(e.key==='Enter'||e.key===' '){const el=e.target.closest('[data-id]');if(el){e.preventDefault();pick(el.dataset.id)}}};
+$('rows').addEventListener('click',pickFrom);$('rows').addEventListener('keydown',keyFrom);
+$('cards').addEventListener('click',pickFrom);$('cards').addEventListener('keydown',keyFrom);
 async function pick(id){
   sel=id;document.querySelectorAll('[data-id]').forEach(e=>e.setAttribute('aria-selected',e.dataset.id===id));
   const r=RUNS.find(x=>x.id===id);if(!r)return;history.replaceState(null,'','#'+encodeURIComponent(id));
-  const one=await api('/api/run?id='+encodeURIComponent(id)).catch(()=>({}));
+  let loadFailed=false;
+  const one=await api('/api/run?id='+encodeURIComponent(id)).catch(()=>{loadFailed=true;return {}});
   if (sel !== id) return;
-  const q=encodeURIComponent(id),reasons=r.verdict==='SUCCESS'?['All survey targets met.']:r.why.split('; ').map(s=>s[0].toUpperCase()+s.slice(1)+'.');
+  const q=encodeURIComponent(id);
+  const parts=(r.why||'').split('; ').filter(Boolean).map(s=>s[0].toUpperCase()+s.slice(1)+'.');
+  const reasons=r.verdict==='SUCCESS'?['All survey targets met.']:(parts.length?parts:['Did not meet survey targets.']);
   const again=r.field&&r.seed!=null&&r.probes>=10&&r.probes<=100;
-  $('detail').innerHTML=`<div><span class="over">${r.when} UTC · ${esc(r.id)}</span><h2>${WORD[r.verdict]}: ${esc(NAMES[r.policy]||r.policy)}</h2></div>
-  ${one.maps?`<a href="/api/run/maps.png?id=${q}" target="_blank" rel="noopener" title="Open full-size maps"><img src="/api/run/maps.png?id=${q}" alt="True moisture, the rover's map and its uncertainty for this run."></a>`:`<div class="noimg small">No map image was saved for this run.</div>`}
+  $('detail').innerHTML=`<div><span class="over">${esc(r.when)} UTC · ${esc(r.id)}</span><h2>${esc(WORD[r.verdict]||r.verdict)}: ${esc(NAMES[r.policy]||r.policy)}</h2></div>
+  ${one.maps?`<a href="/api/run/maps.png?id=${q}" target="_blank" rel="noopener" title="Open full-size maps"><img src="/api/run/maps.png?id=${q}" alt="True moisture, the rover's map and its uncertainty for this run."></a>`:`<div class="noimg small">${loadFailed?'Could not load run details from the server.':'No map image was saved for this run.'}</div>`}
   <ul class="why">${reasons.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
-  <dl class="kv"><dt>Field</dt><dd>${esc(field(r))}</dd><dt>Seed</dt><dd>${r.seed??'–'}</dd><dt>Stops, readings</dt><dd>${r.probes}, ${r.valid}</dd><dt>Map error (m³/m³)</dt><dd>${f4(r.rmse)}</dd><dt>Dry ground found</dt><dd>${pct(r.dry)}</dd><dt>Plants hit</dt><dd>${r.contacts}</dd><dt>Survey time</dt><dd>${r.minutes} min</dd><dt>Judged with rules</dt><dd>version ${r.rules_version}</dd></dl>
+  <dl class="kv"><dt>Field</dt><dd>${esc(field(r))}</dd><dt>Seed</dt><dd>${esc(r.seed??'–')}</dd><dt>Stops, readings</dt><dd>${esc(r.probes)}, ${esc(r.valid)}</dd><dt>Map error (m³/m³)</dt><dd>${f4(r.rmse)}</dd><dt>Dry ground found</dt><dd>${pct(r.dry)}</dd><dt>Plants hit</dt><dd>${esc(r.contacts)}</dd><dt>Survey time</dt><dd>${esc(r.minutes)} min</dd><dt>Judged with rules</dt><dd>version ${esc(r.rules_version)}</dd></dl>
   <div class="acts">${one.scene?`<a class="btn" target="_blank" rel="noopener" href="/viewer/index.html?scene=${encodeURIComponent('/api/run/scene.json?id='+q)}">Open replay</a>`:`<button class="btn" disabled>No replay saved</button>`}<a class="btn" href="/api/run/readings.csv?id=${q}" download>Readings CSV</a></div>
-  ${again?`<button class="go" id="again">Repeat survey <span aria-hidden="true">→</span></button>`:`<p class="small">Repeat from the command line with seed ${r.seed??'?'}.</p>`}`;
+  ${again?`<button class="go" id="again">Repeat survey <span aria-hidden="true">→</span></button>`:`<p class="small">Repeat from the command line with seed ${esc(r.seed??'?')}.</p>`}`;
   if(again)$('again').onclick=()=>runAgain(r);
 }
 async function runAgain(r){
-  const b=$('again');b.disabled=true;b.firstChild.textContent='Running the survey… ';$('statusText').textContent='Running a survey';
+  const b=$('again');const prev=b.firstChild.textContent;b.disabled=true;b.firstChild.textContent='Running the survey… ';$('statusText').textContent='Running a survey';
   try{const {job}=await api('/api/runs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({field:r.field,policy:r.policy,stops:r.probes,seed:r.seed})});
-    let s;do{await new Promise(z=>setTimeout(z,500));s=await api('/api/jobs/'+job)}while(s.state==='queued'||s.state==='running');
+    const deadline=Date.now()+180000;
+    let s;do{if(Date.now()>deadline)throw new Error('Survey timed out.');await new Promise(z=>setTimeout(z,500));s=await api('/api/jobs/'+encodeURIComponent(job))}while(s.state==='queued'||s.state==='running');
     if(s.state==='error')throw new Error(s.error);
-    await loadRuns();pick(s.run);toast('Survey stored. It was judged with the current rules.')}
-  catch(e){toast('The survey did not run: '+e.message);b.disabled=false}
+    await loadRuns();if(sel===r.id)pick(s.run);toast('Survey stored. It was judged with the current rules.')}
+  catch(e){toast('The survey did not run: '+e.message);if(b.isConnected){b.disabled=false;b.firstChild.textContent=prev}}
   $('statusText').textContent='Run history';
 }
 async function loadRuns(){
@@ -202,7 +210,7 @@ async function loadRuns(){
   $('pf').innerHTML='<option value="">All strategies</option>'+pols.map(p=>`<option value="${esc(p)}">${esc(NAMES[p]||p)}</option>`).join('');$('pf').value=cur;
   render();
 }
-$('q').oninput=render;$('pf').onchange=render;
+$('q').oninput=()=>{if(filterTimer)clearTimeout(filterTimer);filterTimer=setTimeout(render,80)};$('pf').onchange=render;
 document.querySelectorAll('#vf button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#vf button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()});
 
 /* verdict rules: percentages shown as whole numbers */
@@ -234,7 +242,8 @@ $('tourBtn').onclick=()=>Tour.start(CON_TOUR);
 
 (async()=>{
   try{await loadRuns();showRules(await api('/api/rules'));
-    const want=decodeURIComponent(location.hash.slice(1));if(RUNS.length)await pick(RUNS.some(r=>r.id===want)?want:RUNS[0].id);
+    let want='';try{want=decodeURIComponent(location.hash.slice(1))}catch{want=''}
+    if(RUNS.length)await pick(RUNS.some(r=>r.id===want)?want:RUNS[0].id);
     if(want==="rh")$("rh").scrollIntoView({block:"center"})}
   catch(e){$('detail').innerHTML=`<p class="small">Cannot reach the server: ${esc(e.message)}</p>`}
   Tour.firstVisit(CON_TOUR);

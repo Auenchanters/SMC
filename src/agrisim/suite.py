@@ -218,14 +218,32 @@ def plan_jobs(
     if unknown := set(only) - {t.name for t in spec.tasks}:
         raise ValueError(f"unknown tasks {sorted(unknown)}")
     public = parse_seeds(spec.public_seeds[tier])
-    model = (root / spec.ppo_model).resolve() if spec.ppo_model else None
+    root_resolved = root.resolve()
+    repo_bound = next(
+        (p for p in root_resolved.parents if (p / "pyproject.toml").is_file()),
+        root_resolved,
+    )
+    model: Path | None = None
+    if spec.ppo_model:
+        raw_model = Path(spec.ppo_model)
+        if raw_model.is_absolute():
+            raise ValueError(f"ppo_model must be a relative path: {spec.ppo_model!r}")
+        model = (root_resolved / raw_model).resolve()
+        if not model.is_relative_to(repo_bound):
+            raise ValueError(f"ppo_model path escapes repository root: {spec.ppo_model!r}")
     jobs: list[Job] = []
     seeds: dict[str, dict[str, list[int]]] = {}
     notes: list[str] = []
     for task in spec.tasks:
         if (tier == "quick" and not task.quick) or (only and task.name not in only):
             continue
-        world = load(root / task.world)
+        raw_world = Path(task.world)
+        if raw_world.is_absolute():
+            raise ValueError(f"task world must be a relative path: {task.world!r}")
+        world_path = (root_resolved / raw_world).resolve()
+        if not world_path.is_relative_to(root_resolved):
+            raise ValueError(f"task world path escapes suite root: {task.world!r}")
+        world = load(world_path)
         entry = entry_config(world, sol)
         threshold = world.mapping.dry_threshold  # scoring uses the frozen world's threshold
         seeds[task.name] = {
@@ -640,16 +658,25 @@ def analyse(
     overall: dict[str, Any] = {"iqm": math.nan, "lo": math.nan, "hi": math.nan, "n": len(points)}
     boards = [t["splits"]["fresh"]["board"] for t in tasks.values()]
     labels = [lb for lb in boards[0] if all(lb in b for b in boards)] if boards else []
+
+    def _safe_iqm(vals: Sequence[float]) -> float:
+        finite = [x for x in vals if math.isfinite(x)]
+        return float(stats.trim_mean(finite, 0.25)) if finite else math.nan
+
     leaderboard = {  # IQM of each strategy's task-metric scores, fresh fields
-        lb: float(stats.trim_mean([x for b in boards for x in b[lb].values()], 0.25))
+        lb: _safe_iqm([x for b in boards for x in b[lb].values()])
         for lb in labels
         if any(b[lb] for b in boards)
     }
-    leaderboard = dict(sorted(leaderboard.items(), key=lambda kv: -kv[1]))
-    if points:
-        boot_iqm = stats.trim_mean(np.column_stack(reps), 0.25, axis=1)
+    leaderboard = dict(
+        sorted(leaderboard.items(), key=lambda kv: -kv[1] if math.isfinite(kv[1]) else math.inf)
+    )
+    finite_points = [x for x in points if math.isfinite(x)]
+    if finite_points:
+        col = np.column_stack([b for p, b in zip(points, reps, strict=True) if math.isfinite(p)])
+        boot_iqm = stats.trim_mean(col, 0.25, axis=1)
         overall |= {
-            "iqm": float(stats.trim_mean(points, 0.25)),
+            "iqm": float(stats.trim_mean(finite_points, 0.25)),
             "lo": float(np.nanpercentile(boot_iqm, 2.5)),
             "hi": float(np.nanpercentile(boot_iqm, 97.5)),
         }

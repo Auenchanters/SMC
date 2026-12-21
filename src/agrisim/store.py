@@ -32,16 +32,18 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS runs (
 
 class RunStore:
     def __init__(self, root: Path) -> None:
-        self.root = root
-        root.mkdir(parents=True, exist_ok=True)
-        self.file = root / "runs.sqlite"
+        self.root = root.resolve()
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.file = self.root / "runs.sqlite"
         with self._db() as db:
+            db.execute("PRAGMA journal_mode=WAL")
             db.execute(SCHEMA)
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
         """One connection per call: the app writes from worker threads."""
-        with closing(sqlite3.connect(self.file)) as db, db:
+        with closing(sqlite3.connect(self.file, timeout=15.0)) as db, db:
+            db.execute("PRAGMA busy_timeout=5000")
             db.row_factory = sqlite3.Row
             yield db
 
@@ -50,12 +52,15 @@ class RunStore:
         metrics = json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
         facts = Facts.from_metrics(rules.rules, metrics)
         stamp = STAMP.search(run_dir.name)
-        created = (
-            datetime.strptime(stamp.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
-            if stamp
-            else datetime.fromtimestamp((run_dir / "metrics.json").stat().st_mtime, UTC)
-        )
-        run_id = run_dir.resolve().relative_to(self.root.resolve()).as_posix()
+        created: datetime | None = None
+        if stamp:
+            try:
+                created = datetime.strptime(stamp.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
+            except ValueError:
+                created = None
+        if created is None:
+            created = datetime.fromtimestamp((run_dir / "metrics.json").stat().st_mtime, UTC)
+        run_id = run_dir.resolve().relative_to(self.root).as_posix()
         with self._db() as db:
             db.execute(
                 "INSERT OR REPLACE INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -80,15 +85,17 @@ class RunStore:
         added = 0
         for path in sorted(self.root.rglob("metrics.json")):
             run_dir = path.parent
-            if run_dir.relative_to(self.root).as_posix() in known:
+            if run_dir.resolve() == self.root:
+                continue
+            if run_dir.resolve().relative_to(self.root).as_posix() in known:
                 continue
             try:
                 metrics = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
+                if isinstance(metrics, dict) and "map" in metrics and "run" in metrics:
+                    self.add(run_dir, rules)
+                    added += 1
+            except (OSError, ValueError, TypeError):
                 continue  # a half-written or foreign file: not a run
-            if isinstance(metrics, dict) and "map" in metrics and "run" in metrics:
-                self.add(run_dir, rules)
-                added += 1
         return added
 
     def runs(self) -> list[dict[str, Any]]:
@@ -103,8 +110,13 @@ class RunStore:
         return _row(row) if row else None
 
     def folder(self, run_id: str) -> Path | None:
-        """The run's folder, only for an id the store knows (ids come from untrusted requests)."""
-        return self.root / run_id if self.get(run_id) else None
+        """The run's folder, only for an id the store knows and strictly inside root."""
+        if not self.get(run_id):
+            return None
+        candidate = (self.root / run_id).resolve()
+        if candidate == self.root or not candidate.is_relative_to(self.root):
+            return None
+        return candidate
 
 
 def _row(row: sqlite3.Row) -> dict[str, Any]:

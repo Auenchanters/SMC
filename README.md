@@ -8,7 +8,7 @@
 [![agribench](https://github.com/Auenchanters/SMC/actions/workflows/benchmark.yml/badge.svg)](https://github.com/Auenchanters/SMC/actions/workflows/benchmark.yml)
 [![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Windows native](https://img.shields.io/badge/Windows-native,_no_WSL-0078D4?logo=windows&logoColor=white)](#quickstart)
-[![tests](https://img.shields.io/badge/tests-180_passing-3FB950)](tests/)
+[![tests](https://img.shields.io/badge/tests-195_passing-3FB950)](tests/)
 [![Gymnasium](https://img.shields.io/badge/Gymnasium-1.3-0081A5)](https://gymnasium.farama.org/)
 [![Rerun](https://img.shields.io/badge/Rerun-0.39-6E40C9)](https://rerun.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -339,10 +339,10 @@ The frozen benchmark still uses the bucket, and its results are unchanged.
 | In scope (this repository) | Out of scope (for now) |
 |---|---|
 | Simulating a planted tomato field: rows, plants, lanes, headlands, hidden soil moisture, weather during a mission | ROS, Gazebo, Unity, Isaac or other 3D-engine code (Phase 2, a separate plan) |
-| Rover kinematics, lane-only path planning and following, plant-contact checks | Building the physical rover. v2 is a complete design, not yet built ([hardware/](hardware/)). |
+| Rover kinematics, lane-only path planning and following, plant-contact checks | Building the physical rover. `rover-v3` ([hardware/rover-v3/](hardware/rover-v3/)) is the production-intent design mirrored in the 3D replay (superseding `rover-v2`/`rover-v1`); none is built yet, pending S0–S3 bench/field gates. |
 | Probe model: noise, bias, failures, hard soil, misreads | Cameras and disease detection (Phase 3) |
 | Kriging map plus uncertainty, scored against the truth | Data from our own field. The soil physics is checked on a public wheat-farm dataset; every tomato number is a placeholder until calibrated. |
-| Probing strategies, the published baselines and a learned policy (Gymnasium + MaskablePPO) | Web dashboards and cloud services |
+| Probing strategies, the published baselines and a learned policy (Gymnasium + MaskablePPO) | Hosted production fleet telemetry / cloud billing (a Hugging Face Space demo app in `huggingface_space/` and local Streamlit console in `ai_agronomist/` already exist) |
 | agribench: frozen tasks, fresh fields, paired statistics, CI on every push | Crops other than tomato, until someone has their numbers |
 | The 3D replay and the Rerun live view | Irrigation control. The map is the output today; a zone plan is future scope. |
 
@@ -357,7 +357,7 @@ Our known weaknesses, with evidence. The full list, with severity and fixes, is 
 - **The learned policy loses to simple baselines.** Its global network cannot easily point at one specific site among 464, and 200k training steps are few. A per-site action head is untested.
 - **The weather model flatters the robot.** The robot's own rain correction is nearly perfect. Irrigation during a mission exists only in the opt-in physical model, not in the benchmark, and the physical model's drip and sideways spread have not been checked against data.
 - **The AI debrief leans on the simulator's hidden truth.** Its accuracy numbers (map error, dry area found) cannot be computed on a real rover, and no agronomist has checked its advice ([AI agronomist debrief](#ai-mission-debrief-local-extension)).
-- **Two hardware plans disagree.** `docs/pitch/prototype_kit_bom.csv` and `docs/pitch/ROADMAP.md` describe a Raspberry Pi kit (about $266); `hardware/rover-v2/` is a 22 kg rover with a 175 N probe push. The kit is too light to push a probe into dry soil. The team has not picked one ([HANDOVER.md](HANDOVER.md) Section 3).
+- **Hardware is not yet bench-validated.** `docs/pitch/prototype_kit_bom.csv` ($266) is now explicitly scoped to indoor Stage 0 electronics bring-up only (not field soil truth), while `hardware/rover-v3/` ($3,145 parts estimate, 34.1 kg, 280 N ballscrew, 100 mm depth) requires S0–S3 bench/CAD/FEA/canopy gates before cutting metal.
 - **One crop and one field geometry.** Generalisation across row spacings and field sizes is only partly tested (the large-field task).
 - **Positioning error is independent per reading.** Real GNSS error without RTK drifts over time.
 
@@ -557,7 +557,7 @@ uv run pytest -q
 .\scripts\check_licenses.ps1
 ```
 
-There are 180 tests. They take about 2 minutes and need no network. They cover:
+There are 195 tests. They take about 2 minutes and need no network. They cover:
 - geometry validation;
 - field determinism;
 - the soil generator's correlation structure, checked against the exponential covariance;
@@ -718,7 +718,7 @@ examples/           saved outputs, kept as they were written; nothing reads them
   debrief_samples/        early debriefs of a good and a bad run
   moisture_seeker_bench/  the first bench of the moisture_seeker strategy
 models/ppo_v1/      trained MaskablePPO policy + its held-out evaluation
-hardware/rover-v2/  rover hardware design: model, calculations, drawings, blueprints (5 sheets, PDF), anatomy figures, BOM, BUILD_BRIEF.md (v1, superseded, in rover-v1/)
+hardware/rover-v3/  production-intent rover design (mirrored in 3D replay & CI): model, calculations, drawings, 3-sheet blueprints, 45-check audit (superseded concepts in rover-v2/ and rover-v1/)
 runs/, mission_packages/   outputs of your own runs (gitignored)
 ```
 

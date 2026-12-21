@@ -5,7 +5,9 @@ probe reading, and the map after each reading. `serve` hosts the viewer page and
 127.0.0.1 and opens the browser. The page only replays what the simulator produced.
 """
 
+import gzip
 import json
+import os
 import socket
 import sys
 import webbrowser
@@ -34,18 +36,27 @@ PATH_EVERY = 4  # keep every 4th drive step (0.2 s at dt = 0.05 s), plus every s
 def _milli(values: npt.ArrayLike) -> list[Any]:
     """Grid values as integer thousandths (VWC 0.213 -> 213); NaN -> None. Keeps the JSON small."""
     v = np.asarray(values, dtype=np.float64).ravel()
-    return [None if not np.isfinite(x) else round(float(x) * 1000) for x in v]
+    finite = np.isfinite(v)
+    rounded = np.rint(np.where(finite, v, 0.0) * 1000.0).astype(np.int64)
+    out: list[Any] = rounded.tolist()
+    if not bool(finite.all()):
+        for idx in np.flatnonzero(~finite):
+            out[int(idx)] = None
+    return out
 
 
 def _path_samples(times: npt.NDArray[np.float64], dt: float) -> npt.NDArray[np.intp]:
     """Indices to keep: every PATH_EVERY-th step, both ends, and both sides of every pause."""
     n = len(times)
+    if n == 0:
+        return np.arange(0, dtype=np.intp)
     keep = np.zeros(n, dtype=bool)
     keep[::PATH_EVERY] = True
     keep[[0, -1]] = True
-    gap = np.diff(times) > 1.5 * dt  # the rover stood still here (probing)
-    keep[:-1] |= gap
-    keep[1:] |= gap
+    if n > 1:
+        gap = np.diff(times) > 1.5 * dt  # the rover stood still here (probing)
+        keep[:-1] |= gap
+        keep[1:] |= gap
     return np.flatnonzero(keep)
 
 
@@ -57,14 +68,17 @@ def _weather_timeline(
     if w is None or len(result.times) == 0:
         return None
     t_end = float(result.times[-1])
-    step = max(float(w.step_s), 1.0)
-    n_steps = max(1, int(np.ceil(t_end / step)))
-    if n_steps <= 64:
-        sample_t = [min(i * step, t_end) for i in range(n_steps + 1)]
-        if sample_t[-1] < t_end - 1e-6:
-            sample_t.append(t_end)
+    if t_end <= 1e-6:
+        sample_t = [0.0]
     else:
-        sample_t = [float(x) for x in np.linspace(0.0, t_end, 64)]
+        step = max(float(w.step_s), 1.0)
+        n_steps = max(1, int(np.ceil(t_end / step)))
+        if n_steps < 64:
+            sample_t = [min(i * step, t_end) for i in range(n_steps + 1)]
+            if sample_t[-1] < t_end - 1e-6:
+                sample_t.append(t_end)
+        else:
+            sample_t = [float(x) for x in np.linspace(0.0, t_end, 64)]
     frames = [_milli(truth_on_grid(result.truth_at(t), result.grid)) for t in sample_t]
     return [round(t, 2) for t in sample_t], frames
 
@@ -121,7 +135,13 @@ def scene_dict(result: "RunResult") -> dict[str, Any]:
             "th": np.round(p[:, 2], 4).tolist(),
         },
         "probes": [
-            {"t": round(r.t, 2), "x": round(r.x, 3), "y": round(r.y, 3), "v": r.value, "again": a}
+            {
+                "t": round(r.t, 2),
+                "x": round(r.x, 3),
+                "y": round(r.y, 3),
+                "v": None if r.value is None else round(r.value, 5),
+                "again": a,
+            }
             for r, a in zip(readings, again, strict=True)
         ],
         "grid": {"nx": result.grid.nx, "ny": result.grid.ny, "res": result.grid.resolution},
@@ -137,7 +157,7 @@ def scene_dict(result: "RunResult") -> dict[str, Any]:
         "rmse": rmse,
         "metrics": metrics_dict(result),
         "contacts": [
-            {"t": round(float(result.times[c.step]), 2), "x": c.x, "y": c.y}
+            {"t": round(float(result.times[c.step]), 2), "x": round(c.x, 3), "y": round(c.y, 3)}
             for c in result.contacts
         ],
     }
@@ -175,15 +195,30 @@ def _physics(cfg: "SimConfig", result: "RunResult", times: list[float]) -> dict[
 
 def write_scene(result: "RunResult", out_dir: Path) -> Path:
     path = out_dir / SCENE
-    path.write_text(json.dumps(scene_dict(result), separators=(",", ":")), encoding="utf-8")
+    payload = json.dumps(scene_dict(result), separators=(",", ":"), allow_nan=False)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(payload, encoding="utf-8")
+    os.replace(tmp, path)
     return path
+
+
+_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]"})
+_LOCAL_CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; "
+    "base-uri 'self'; frame-ancestors 'self'"
+)
 
 
 class _Handler(SimpleHTTPRequestHandler):
     """Serves the viewer files; /run/<file> comes from the run folder instead."""
 
+    timeout = 30
+
     def __init__(self, *args: Any, run_dir: Path, **kwargs: Any) -> None:
-        self.run_dir = run_dir
+        self.run_dir = run_dir.resolve()
+        self._viewer_root = VIEWER.resolve()
+        self._req_path = ""
         # Explicit types: some Windows registries map .js to text/plain, which browsers refuse
         # to run as a module.
         self.extensions_map = {
@@ -201,16 +236,60 @@ class _Handler(SimpleHTTPRequestHandler):
         }
         super().__init__(*args, directory=str(VIEWER), **kwargs)
 
+    def _host_ok(self) -> bool:
+        host = (self.headers.get("Host") or "").strip().lower()
+        if not host:
+            return True
+        name = host.split("]", 1)[0] + "]" if host.startswith("[") else host.split(":", 1)[0]
+        return name in _LOCAL_HOSTS
+
+    def do_GET(self) -> None:
+        if not self._host_ok():
+            self.send_error(403, "Forbidden Host header")
+            return
+        self._req_path = self.path.split("#", 1)[0].split("?", 1)[0]
+        if self._req_path == "/run/" + SCENE and "gzip" in self.headers.get("Accept-Encoding", ""):
+            scene_path = (self.run_dir / SCENE).resolve()
+            if scene_path.is_relative_to(self.run_dir) and scene_path.is_file():
+                raw = scene_path.read_bytes()
+                gz = gzip.compress(raw, compresslevel=5)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Vary", "Accept-Encoding")
+                self.send_header("Content-Length", str(len(gz)))
+                self.end_headers()
+                self.wfile.write(gz)
+                return
+        super().do_GET()
+
+    def list_directory(self, path: str | os.PathLike[str]) -> Any:
+        self.send_error(403, "Directory listing disabled")
+        return None
+
     def end_headers(self) -> None:
-        # /run/scene.json is the same URL for every run: without this the browser can replay a
-        # cached older survey, or mix new viewer files with old ones.
-        self.send_header("Cache-Control", "no-cache")
+        # /run/scene.json is the same URL for every run: never cache it across runs.
+        if self._req_path == "/run/" + SCENE or self._req_path in ("/", "/index.html"):
+            self.send_header("Cache-Control", "no-cache")
+        else:
+            self.send_header("Cache-Control", "public, max-age=3600")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Content-Security-Policy", _LOCAL_CSP)
         super().end_headers()
 
     def translate_path(self, path: str) -> str:
-        if path.split("?")[0] == "/run/" + SCENE:
-            return str(self.run_dir / SCENE)
-        return super().translate_path(path)
+        clean = path.split("#", 1)[0].split("?", 1)[0]
+        if clean == "/run/" + SCENE:
+            target = (self.run_dir / SCENE).resolve()
+            if target.is_relative_to(self.run_dir):
+                return str(target)
+            return str(self.run_dir / "__forbidden__")
+        resolved = Path(super().translate_path(clean)).resolve()
+        if resolved == self._viewer_root or resolved.is_relative_to(self._viewer_root):
+            return str(resolved)
+        return str(self._viewer_root / "__forbidden__")
 
     def log_message(self, format: str, *args: Any) -> None:
         pass

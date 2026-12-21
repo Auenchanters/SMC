@@ -16,6 +16,7 @@ function makeFlagMaterial(colorHex, wind) {
     roughness: 0.68,
     side: THREE.DoubleSide,
   });
+  mat.customProgramCacheKey = () => "flag-cloth-v2";
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, wind.uniforms);
     shader.vertexShader = shader.vertexShader
@@ -26,11 +27,11 @@ function makeFlagMaterial(colorHex, wind) {
         // Realistic cloth ripple anchored at x = 0 (wire pole) fluttering outward
         float pin = clamp(position.x / 0.088, 0.0, 1.0);
         vec3 wpFlag = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-        float freq = 10.0 + uWindStrength * 6.5;
-        float wave = sin(uWindTime * freq - pin * 7.5 + wpFlag.x * 2.1 + wpFlag.z * 1.7) * 0.0085 * (0.4 + 0.9 * uWindStrength);
-        float snap = sin(uWindTime * freq * 1.9 - pin * 14.0) * 0.0025 * uWindStrength;
+        float freq = 5.5 + uWindStrength * 3.5;
+        float wave = sin(uWindTime * freq - pin * 6.5 + wpFlag.x * 2.1 + wpFlag.z * 1.7) * 0.0075 * (0.35 + 0.85 * uWindStrength);
+        float snap = sin(uWindTime * freq * 1.7 - pin * 12.0) * 0.002 * uWindStrength;
         transformed.z += (wave + snap) * pin * pin;
-        transformed.y += sin(uWindTime * 4.2 + wpFlag.x) * 0.002 * pin * uWindStrength;`,
+        transformed.y += sin(uWindTime * 2.2 + wpFlag.x) * 0.0016 * pin * uWindStrength;`,
       );
   };
   return mat;
@@ -103,11 +104,12 @@ export function buildMarkers(view, D, wind) {
   );
   ripple.visible = selRing.visible = false;
   scene.add(nextRing, trail, ripple, selRing);
-  let rippleAt = -1;
+  let rippleAge = RIPPLE_MS;
   let rippleStop = null;
   let lastK = 0;
   let selected = null;
   const tmpCol = new THREE.Color();
+  const tmpPos = new THREE.Vector3();
 
   return {
     pins,
@@ -124,15 +126,22 @@ export function buildMarkers(view, D, wind) {
     select(i) {
       selected = i;
     },
-    update({ t, now, state, k, here, markScale }) {
-      if (k === lastK + 1 && !still.matches) {
+    resetEffects() {
+      rippleAge = RIPPLE_MS;
+      ripple.visible = false;
+    },
+    update({ t, envTime, envDt, playing, scrubbed, state, k, markScale }) {
+      if (scrubbed) rippleAge = RIPPLE_MS;
+      if (playing && !scrubbed && k === lastK + 1 && !still.matches) {
         rippleStop = D.stops[k - 1];
-        rippleAt = now;
+        rippleAge = 0;
         ripple.material.color.copy(rippleStop.v == null ? tmpCol.set(0x8a8f94) : pins[rippleStop.i].dot.material.color);
         ripple.position.copy(at(rippleStop.x, rippleStop.y, g(rippleStop.x, rippleStop.y) + 0.04));
+      } else if (playing && rippleAge < RIPPLE_MS) {
+        rippleAge += envDt * 1000;
       }
       lastK = k;
-      const rf = rippleAt < 0 ? 1 : (now - rippleAt) / RIPPLE_MS;
+      const rf = rippleAge / RIPPLE_MS;
       ripple.visible = this.visible && rf < 1;
       if (ripple.visible) {
         ripple.scale.setScalar((1 + 2.2 * (1 - (1 - rf) ** 3)) * Math.min(markScale, 2));
@@ -141,7 +150,8 @@ export function buildMarkers(view, D, wind) {
       const sel = selected == null ? null : D.stops[selected];
       selRing.visible = this.visible && !!sel && sel.reveal <= t;
       if (selRing.visible) {
-        selRing.position.copy(at(sel.x, sel.y, g(sel.x, sel.y) + 0.045));
+        tmpPos.set(sel.x, g(sel.x, sel.y) + 0.045, -sel.y);
+        selRing.position.copy(tmpPos);
         selRing.scale.setScalar(markScale);
       }
       const far = Math.min(1, Math.max(0, (markScale - 1.3) / 1.2));
@@ -159,10 +169,13 @@ export function buildMarkers(view, D, wind) {
       const next = !state && k < D.N ? D.stops[k] : null;
       nextRing.visible = this.visible && !!next;
       if (next) {
-        nextRing.position.copy(at(next.x, next.y, g(next.x, next.y) + 0.025));
-        nextRing.scale.setScalar(still.matches ? 1 : 1 + 0.1 * Math.sin(now / 250));
+        tmpPos.set(next.x, g(next.x, next.y) + 0.025, -next.y);
+        nextRing.position.copy(tmpPos);
+        nextRing.scale.setScalar(still.matches ? 1 : 1 + 0.08 * Math.sin(envTime * 3.0));
       }
-      trail.geometry.setDrawRange(0, here.index);
+    },
+    setTrailIndex(index) {
+      trail.geometry.setDrawRange(0, index);
     },
   };
 }

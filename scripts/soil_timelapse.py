@@ -178,7 +178,7 @@ def main() -> None:
             np.array(rain[: i + 1]) / 50,
             width=FRAME_S / 3600,
             color="#2f6cb8",
-            label="rain, 50 mm/h",
+            label="rain, 45 mm/h",
         )
         ax3.bar(
             hours[: i + 1],

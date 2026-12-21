@@ -128,7 +128,7 @@ uv run agrisim suite --write-lock
 
 ## 8. Known limits
 
-- **Simulator only.** Every world number is a placeholder until calibrated (WP1). A real-data track, replaying probes on dense measured fields, needs a dataset first: the Tarrawarra soil-moisture patterns (Western and Grayson 1998; 500–2000 TDR points per survey, free for research and teaching) and the Cook Agronomy Farm network (Gasch et al. 2017; licence not yet found) are the candidates. Check each licence before downloading.
+- **Simulator only.** Every world number is a placeholder until calibrated (WP1). The Cook Agronomy Farm network (Gasch et al. 2015) has been fitted for the opt-in physical soil model (`docs/CALIBRATION.md`, `scripts/calibrate_cookfarm.py`), though it is daily and rain-fed wheat rather than tomato drip irrigation. A real-data spatial-survey track in agribench still needs dense measured field surveys (e.g., Tarrawarra, Western and Grayson 1998).
 - **The oracle is greedy and uses a GP surrogate**, so it is not an upper bound in the strict sense. If our entry passes it, raise the ceiling (non-myopic oracle) in v2.
 - **Positioning error is independent per reading.** Real GNSS error is correlated in time.
 - **Fresh fields from the commit SHA** can be computed once a commit exists, but tuning to them needs another commit, which changes them.

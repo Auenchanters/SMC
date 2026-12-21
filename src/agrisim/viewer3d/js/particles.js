@@ -199,7 +199,14 @@ function buildInteractionPool(maxParticles) {
     }
   }
 
-  return { pts, spawn, step, uniforms };
+  function reset() {
+    age.fill(999);
+    alpha.fill(0);
+    cursor = 0;
+    geo.attributes.aAlpha.needsUpdate = true;
+  }
+
+  return { pts, spawn, step, reset, uniforms };
 }
 
 /** System C: Glistening water droplets pulsing off drip-tape emitters during active irrigation. */
@@ -270,7 +277,12 @@ export function createParticles(view, D, wind, { low = false } = {}) {
   let probeAccum = 0;
 
   return {
-    update({ t, dt, wallSeconds, here, state, rainState, roverVisible }) {
+    reset() {
+      wheelAccum = 0;
+      probeAccum = 0;
+      pool.reset();
+    },
+    update({ t, dt, simAnimSeconds, here, state, rainState, roverVisible }) {
       const pr = view.renderer.getPixelRatio();
       motes.uniforms.uPixelRatio.value = pr;
       pool.uniforms.uPixelRatio.value = pr;
@@ -281,22 +293,24 @@ export function createParticles(view, D, wind, { low = false } = {}) {
       motes.uniforms.uDustOpacity.value = (0.28 + D.aridity * 0.45) * wetSuppress * Math.min(1.4, 0.55 + wind.strength * 0.7);
       motes.pts.visible = motes.uniforms.uDustOpacity.value > 0.02;
 
-      // Active drip emitter water droplets
+      // Active drip emitter water droplets (coupled to envTime so pause freezes droplets)
       const dripping = D.dripAt(t);
       drips.pts.visible = dripping;
-      if (dripping) drips.uniforms.uTime.value = wallSeconds;
+      if (dripping) drips.uniforms.uTime.value = simAnimSeconds;
 
       // Emit wheel dust / mud spray when rover is rolling
       const spd = Math.abs(here.speed ?? 0);
       if (roverVisible && spd > 0.05 && dt > 0) {
         const vwc = D.moistureAt(here.x, here.y, t);
         const wet = Math.min(1, Math.max(0, (vwc - 0.16) / 0.20 + (rainState?.wetness ?? 0) * 0.5));
-        wheelAccum += dt * spd * (low ? 22 : 52);
+        wheelAccum = Math.min(8, wheelAccum + dt * spd * (low ? 18 : 42));
         const c = Math.cos(here.th);
         const s = Math.sin(here.th);
         const dirSign = here.speed >= 0 ? -1 : 1; // dust trails behind direction of travel
-        while (wheelAccum >= 1) {
+        let spawned = 0;
+        while (wheelAccum >= 1 && spawned < 8) {
           wheelAccum -= 1;
+          spawned++;
           const side = rand() < 0.5 ? 1 : -1;
           const axle = rand() < 0.65 ? -HALF_BASE : HALF_BASE;
           const wx = here.x + c * axle - s * side * HALF_TRACK;
@@ -327,27 +341,35 @@ export function createParticles(view, D, wind, { low = false } = {}) {
         const sy = state.stop.y;
         const gh = D.ground(sx, sy);
         if (state.phase === "inserting") {
-          probeAccum += dt * (low ? 16 : 36);
-          while (probeAccum >= 1) {
+          probeAccum = Math.min(8, probeAccum + dt * (low ? 16 : 36));
+          let spawned = 0;
+          while (probeAccum >= 1 && spawned < 8) {
             probeAccum -= 1;
+            spawned++;
             const a = rand() * Math.PI * 2;
             const p3 = at(sx + Math.cos(a) * 0.025, sy + Math.sin(a) * 0.025, gh + 0.015);
             const vRad = 0.16 + rand() * 0.28;
             pool.spawn(p3.x, p3.y, p3.z, Math.cos(a) * vRad, 0.32 + rand() * 0.35, -Math.sin(a) * vRad, 0.34, 0.24, 0.16, 0.015 + rand() * 0.012, 0.28 + rand() * 0.16, 0.85, -8.5, 0.5, 0.0);
           }
         } else if (state.phase === "air blast") {
-          probeAccum += dt * (low ? 28 : 65);
+          probeAccum = Math.min(10, probeAccum + dt * (low ? 28 : 65));
           const p3 = at(sx, sy, gh + 0.24);
-          while (probeAccum >= 1) {
+          let spawned = 0;
+          while (probeAccum >= 1 && spawned < 10) {
             probeAccum -= 1;
+            spawned++;
             const a = rand() * Math.PI * 2;
             const jet = 0.9 + rand() * 1.1;
             pool.spawn(p3.x, p3.y, p3.z, Math.cos(a) * jet, (rand() - 0.5) * 0.35, -Math.sin(a) * jet, 0.78, 0.72, 0.62, 0.032 + rand() * 0.025, 0.38 + rand() * 0.28, 0.42, 0.1, 3.2, 0.26);
           }
+        } else {
+          probeAccum = 0;
         }
+      } else if (!state) {
+        probeAccum = 0;
       }
 
-      pool.step(Math.min(0.06, dt), wind, wallSeconds);
+      if (dt > 0) pool.step(Math.min(0.05, dt), wind, simAnimSeconds);
     },
   };
 }

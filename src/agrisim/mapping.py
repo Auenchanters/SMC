@@ -72,10 +72,11 @@ class _Readings:
         and one censored value never shifts the next.
         """
         z = np.array([value for _, _, value in self._xyz], dtype=np.float64)
-        if len(z) < c.min_readings:
+        if len(z) < max(2, c.min_readings):
             return float(c.threshold - c.sigma_floor)
         mu = float(z.mean())
-        sd = max(float(z.std(ddof=1)), c.sigma_floor)
+        raw_sd = float(z.std(ddof=1))
+        sd = raw_sd if math.isfinite(raw_sd) and raw_sd > c.sigma_floor else c.sigma_floor
         alpha = (c.threshold - mu) / sd
         pdf = math.exp(-0.5 * alpha * alpha) / math.sqrt(2.0 * math.pi)
         cdf = 0.5 * (1.0 + math.erf(alpha / math.sqrt(2.0)))
