@@ -3,7 +3,7 @@
 You are taking over a finished first version of the soil-moisture survey simulator and the first rover hardware design. This page tells you how to set it up, how to test it end to end, what results to expect, and what is still open. Read [README.md](README.md) first for what the project does, or watch the two narrated videos: the [explainer](docs/media/agrisim-explainer.mp4) and the [live demo](docs/media/agrisim-demo.mp4). The quickest way to see what the project does is the 3D replay: `uv run agrisim run --config configs/demo.yaml --seed 7 --view`.
 
 State (22 Dec 2026 audit update; earlier handover 18 Oct / 14 Oct):
-- ExecPlan milestones M0 to M12 (including M10 photoreal 3D rendering overhaul and botanical plants, M11 weather/rechecks, M12 agribench) are done, plus the Hugging Face Space app (`huggingface_space/`), the production-intent `hardware/rover-v3/` design (`45/45` automated checks passed, `bom.csv`, `S0_BENCH_PROTOCOL.md`), and Production Plan software Phases 1 (`calibrate.py`), 2 (`robot.py`), and 6 (`irrigation.py`). **204 tests** pass.
+- ExecPlan milestones M0 to M12 (including M10 photoreal 3D rendering overhaul and botanical plants, M11 weather/rechecks, M12 agribench) are done, plus the Hugging Face Space app (`huggingface_space/`), the production-intent `hardware/rover-v3/` design (`45/45` automated checks passed, `bom.csv`, `S0_BENCH_PROTOCOL.md`), and Production Plan software Phases 1 (`calibrate.py`), 2 (`robot.py`), 3 (`advisor.py`), 6 (`irrigation.py`), and 7 (`doctor.py`). **207 tests** pass.
 - Our agribench entry `planned_survey` scores 75.2 on the latest fresh fields (73.9, 75.8 and 78.5 on earlier ones; 0 = random, 100 = clairvoyant oracle). It has the highest overall score of any real strategy and finds dry zones better than every baseline on 7 of 8 tasks (all 8 in the previous run). On map error it only ties the best simple design, so the benchmark still says "below state of the art". Every `agrisim suite` run writes `brief.md`, the next task for whoever improves the entry ([benchmarks/README.md](benchmarks/README.md)).
 - CI is green: tests on Windows and Ubuntu, a hardware job that rebuilds and audits the rover figures, and the agribench quick tier.
 - Every decision, surprise and result is in [EXECPLAN.md](EXECPLAN.md).
@@ -68,8 +68,8 @@ Work through these in order and tick each one. "Expected" values came from the t
 |---|---|---|
 | A1 | `uv run ruff check .` | `All checks passed!` |
 | A2 | `uv run ruff format --check .` | all files already formatted |
-| A3 | `uv run mypy` | `Success: no issues found in 30 source files` |
-| A4 | `uv run pytest -q` | `204 passed` (about 85 to 120 s) |
+| A3 | `uv run mypy` | `Success: no issues found in 32 source files` |
+| A4 | `uv run pytest -q` | `207 passed` (about 85 to 120 s) |
 | A5 | `.\scripts\check_licenses.ps1` | exit code 0, with no GPL, AGPL or LGPL package listed |
 
 ### B. One survey
@@ -254,24 +254,28 @@ A written gold standard (12 lines, [EXECPLAN.md](EXECPLAN.md), Validation and Ac
 
 ## 9. Changes on 22 December 2026 & Continuation Handover
 
-Completed across commits `2987c00` and this handover commit (all gates green: `ruff`, `ruff format`, `mypy` Windows + Linux, **204 pytest tests**, licence gate, `hardware/rover-v3/audit.mjs` 45/45, `agrisim suite --tier quick --fail-on hard`, live Space `Auenchanters/SMC` deployed and verified `RUNNING`):
+Completed across commits `2987c00`, `97b30f9`, and this handover commit (all gates green: `ruff`, `ruff format`, `mypy` Windows + Linux, **207 pytest tests**, licence gate, `agrisim doctor` PASS, `hardware/rover-v3/audit.mjs` 45/45, `agrisim suite --tier quick --fail-on hard`, live Space `Auenchanters/SMC` deployed and verified `RUNNING`):
 
 - **Security, efficiency & Space deploy hardening:** Fixed `scripts/deploy_huggingface_space.py` missing `benchmarks/v1/worlds/` (broke *Hard soil* live on Space); hardened `huggingface_space/app.py` (locks, rate/queue caps, Origin check, GZip, CSP, Cache-Control, non-blocking cached example scene); hardened `view3d.py` (gzip `scene.json` 5.7× smaller, Host check, no dir listing, CSP); added `KrigingMapper` fit caching, `cdist` + Cholesky optimizations in `policies.py` (bit-identical public-field benchmark scores); added SHA-256 + zip-slip/zip-bomb validation to `env.py` with `models/ppo_v1/model.zip.sha256`; ignored `output/` in `.gitignore`.
 - **3D playback, wind & speed-scaling fixes:** Coupled wind, leaf flutter, flag ripples, rain, particles, and drone orbit to `envRate(effSpeed)` (`0` when paused, `1..10×` capped) and added idle WebGL render skipping when paused.
 - **Rover V3 production-intent design & viewer/CI migration:** Created [hardware/rover-v3/](hardware/rover-v3/) (`model.mjs`, `calc.mjs`, `bom.mjs` → `bom.csv`, `drawings.mjs`, `blueprints.mjs`, `audit.mjs` 45/45 passed, `DESIGN.md`, `S0_BENCH_PROTOCOL.md`) and `configs/scenarios/rover_v3.yaml`; migrated `src/agrisim/viewer3d/rover-model.mjs`, `js/rover.js`, `tests/test_view3d.py`, and `.github/workflows/ci.yml` to V3 (57 modeled parts + animated lateral wiper-cartridge slide).
-- **Production Plan Phases 1, 2 & 6 implemented:**
+- **Production Plan Phases 1, 2, 3, 6 & 7 implemented:**
   - Phase 1: `src/agrisim/calibrate.py` + `agrisim calibrate` (real CSV ingest, dedup, paired-lab probe bias/noise/slope calibration, hard-soil threshold fit, variogram fit → `calibration.json` + `MEASURED` YAML).
-  - Phase 6: `src/agrisim/irrigation.py` + `agrisim irrigate` (per-row/segment conservative irrigation litres, `irrigation_plan.csv`, `valve_schedule.json`, asymmetric water regret; surfaced in Space Simulator & Console).
   - Phase 2: `src/agrisim/robot.py` + `agrisim robot-run` (CRC32 JSONL wire protocol, `StreamTransport`, `MockTransport`, geofence/E-stop/link-loss/30%-SoC `SafetyGuard`, `MissionExecutor`).
+  - Phase 3: `src/agrisim/advisor.py` + `agrisim debrief` (offline deterministic `none` backend, SHA-256 prompt cache, `RunStore` history grounding, 5-rule contradiction validator).
+  - Phase 6: `src/agrisim/irrigation.py` + `agrisim irrigate` (per-row/segment conservative irrigation litres, `irrigation_plan.csv`, `valve_schedule.json`, asymmetric water regret; surfaced in Space Simulator & Console).
+  - Phase 7: `src/agrisim/doctor.py` + `agrisim doctor` (validates configs, `LOCK.json`, PPO SHA-256, Rover V3 sync, SQLite `PRAGMA integrity_check`, disk headroom).
+- **Dev-seed benchmark check (0–19):** Verified failure-rate damping / `w_dry=15` in `PlannedSurvey` did NOT beat `spatial_coverage` RMSE on `demo_b30` (`0.03225` vs `0.03196`) or `harsh_b60` (`0.03556` vs `0.03497`); kept `PlannedSurvey` unchanged (honest negative result recorded in `EXECPLAN.md`).
 - **Reconciled docs & Modelfiles:** Aligned `ai_agronomist/modelfiles/*` with `configs/verdict_rules.yaml`, separated Stage 0 bench kit (`$266`) from AgriRover V3 (`$3,145`) in `docs/pitch/*`, added `examples/README.md` without modifying frozen outputs, updated `README.md`, `CLAUDE.md`, `FUTURE_SCOPE.md`, `PRODUCTION_PLAN.md`, and `EXECPLAN.md`.
 
 ### Exact next tasks for the continuing agent (in priority order)
 
 1. **Benchmark entry & mapper research (dev seeds 0–99 only, never edit `benchmarks/v1/`):**
-   - Test anisotropic variogram / row-drift kriging (`research.md` WP5) and multi-step rollout lookahead (`WP7`) to break the `below_sota` RMSE/CRPS tie against `spatial_coverage` / `moisturemapper_a1` (start from `runs/suite_20261221T205817Z/brief.md`).
+   - Do NOT re-test `w_dry`/failure-damping alone (already checked on dev seeds 0–19).
+   - Test structural signal: anisotropic variogram / row-drift kriging (`research.md` WP5) and multi-step rollout lookahead (`WP7`) to break the `below_sota` RMSE/CRPS tie against `spatial_coverage` / `moisturemapper_a1` (start from `runs/suite_20261221T205817Z/brief.md`), or propose `agribench v2` gating `water_regret` + real-data track.
    - Optionally replace the global 128-d CNN in `env.py` with a per-site fully convolutional / attention action head (`WP8`) if RL is kept; current PPO scores `-3.09` to `13` on quick tier.
-2. **Production Plan Phases 0 (expanded multi-farm SQLite schema/migrations), 3 (`src/agrisim/advisor/` service refactor), and 5 (multi-farm sync):**
-   - See [docs/PRODUCTION_PLAN.md](docs/PRODUCTION_PLAN.md) Phases 0, 3, 5, 7 (`agrisim doctor`, offline packaging, advisor `none`/local/remote backends).
+2. **Production Plan Phases 0 (expanded multi-farm SQLite schema/migrations) & 5 (multi-farm auth/sync):**
+   - See [docs/PRODUCTION_PLAN.md](docs/PRODUCTION_PLAN.md) Phases 0 & 5 (`farms`/`fields`/`zones`/`readings` migrations and offline-first sync).
 3. **3D viewer cold-load optimization:**
    - Optional: downsample/compress `kloofendal_48d_partly_cloudy_puresky_2k.hdr` (5.32 MB of 11.98 MB `viewer3d/assets/`) and consider compact typed-array / base64 scene encoding (preserving `test_view3d.py` contract or adding a `v3` scene loader).
 4. **Physical Gate S0–S3 execution (requires hardware / field access):**

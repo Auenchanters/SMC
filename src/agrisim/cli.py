@@ -585,5 +585,71 @@ def robot_run(
     typer.echo(f"wrote          {out_dir}")
 
 
+@app.command()
+def debrief(
+    run_dir: Annotated[
+        Path, typer.Argument(exists=True, file_okay=False, help="Finished agrisim run folder")
+    ],
+    backend: Annotated[
+        str, typer.Option(help="none (offline deterministic), ollama, or openai_compatible")
+    ] = "none",
+    model: Annotated[str, typer.Option(help="Model name (for ollama/openai_compatible)")] = (
+        "qwen3.5:4b"
+    ),
+    url: Annotated[str, typer.Option(help="OpenAI-compatible base URL")] = (
+        "http://localhost:11434/v1"
+    ),
+    store: Annotated[
+        Path | None, typer.Option(file_okay=False, help="Optional run-store root for history")
+    ] = None,
+    output: Annotated[str, typer.Option(help="Relative markdown filename inside run_dir")] = (
+        "debrief.md"
+    ),
+) -> None:
+    """Write a verified agronomist debrief for one run folder (works offline via --backend none)."""
+    from agrisim.advisor import BackendName, generate_debrief
+    from agrisim.store import RunStore
+
+    if backend not in ("none", "ollama", "openai_compatible"):
+        raise typer.BadParameter(
+            "choose none, ollama, or openai_compatible", param_hint="--backend"
+        )
+    out_rel = Path(output)
+    run_resolved = run_dir.resolve()
+    out_path = (run_resolved / out_rel).resolve()
+    if out_rel.is_absolute() or not out_path.is_relative_to(run_resolved):
+        raise typer.BadParameter("output must stay inside run_dir", param_hint="--output")
+    run_store = RunStore(store) if store is not None else None
+    try:
+        res = generate_debrief(
+            run_dir,
+            backend=cast(BackendName, backend),
+            model=model,
+            base_url=url,
+            store=run_store,
+        )
+    except (FileNotFoundError, ValueError, RuntimeError) as exc:
+        raise typer.BadParameter(str(exc)) from None
+    out_path.write_text(res.markdown, encoding="utf-8")
+    typer.echo(f"verdict        {res.verdict} (backend={res.backend}, cached={res.cached})")
+    typer.echo(f"issues         {len(res.issues)}")
+    typer.echo(f"wrote          {out_path}")
+
+
+@app.command()
+def doctor(
+    root: Annotated[Path, typer.Option(file_okay=False, help="Repository root")] = Path("."),
+    store: Annotated[Path | None, typer.Option(file_okay=False, help="Run-store root")] = None,
+    as_json: Annotated[bool, typer.Option("--json", help="Emit JSON output")] = False,
+) -> None:
+    """Verify configs, frozen agribench LOCK.json, PPO SHA-256, Rover V3 sync, and store DB."""
+    from agrisim.doctor import format_doctor_report, run_doctor
+
+    report = run_doctor(root, store)
+    typer.echo(format_doctor_report(report, as_json=as_json))
+    if not report.ok:
+        raise typer.Exit(1)
+
+
 if __name__ == "__main__":
     app()
