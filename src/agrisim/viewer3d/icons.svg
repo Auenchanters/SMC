@@ -1,4 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg">
+<symbol id="tomato-flower" viewBox="0 0 24 24">
+  <path d="M12 1.5Q15.6 5.3 14.9 8.5Q17.8 6.9 22.5 9.1Q20 13.7 16.7 14Q19.1 16.4 18.5 21.5Q13.3 20.5 12 17.5Q10.7 20.5 5.5 21.5Q4.9 16.4 7.3 14Q4 13.7 1.5 9.1Q6.2 6.9 9.1 8.5Q8.4 5.3 12 1.5Z"/>
+  <path d="M14.9 8.5l-1.6 2.2M16.7 14l-2.6-.8M12 17.5v-2.8M7.3 14l2.6-.8M9.1 8.5l1.6 2.2"/>
+  <circle cx="12" cy="12.5" r="2.2"/>
+</symbol>
 <!-- Tabler Icons v3.34.1, outline subset
 MIT License
 
