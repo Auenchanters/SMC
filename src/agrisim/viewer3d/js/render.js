@@ -13,10 +13,9 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 
-// A camera-like finish on the final image (display colours): a touch more contrast and
-// colour, and a soft vignette.
+// Keep the field subdued so the rover and data overlays remain legible.
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, uContrast: { value: 1.06 }, uSaturation: { value: 1.06 }, uVignette: { value: 0.28 } },
+  uniforms: { tDiffuse: { value: null }, uContrast: { value: 1.02 }, uSaturation: { value: 0.76 }, uVignette: { value: 0 } },
   vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
   fragmentShader: `uniform sampler2D tDiffuse; uniform float uContrast, uSaturation, uVignette; varying vec2 vUv;
     void main() {
@@ -105,14 +104,14 @@ const knob = (name, value) => (tune.has(name) ? Number(tune.get(name)) : value);
 
 export async function createView(D, qualityName = "medium") {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-  renderer.setSize(innerWidth, innerHeight);
+  const viewport = document.getElementById("view");
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.AgXToneMapping;
   renderer.toneMappingExposure = knob("exposure", 0.92);
-  document.getElementById("view").appendChild(renderer.domElement);
+  viewport.appendChild(renderer.domElement);
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.05, 6000);
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 6000);
 
   // Sky and image-based light.
   const hdr = await new HDRLoader().setDataType(THREE.FloatType).loadAsync(SKY);
@@ -131,7 +130,7 @@ export async function createView(D, qualityName = "medium") {
 
   // The sky turned by SKY_TURN is looked up as R * direction, so the sun's world direction is R^-1 * sun.
   const sunDir = sunInPhoto.clone().applyEuler(new THREE.Euler(0, -SKY_TURN, 0)).normalize();
-  const sun = new THREE.DirectionalLight(0xfff3e2, knob("sun", 8));
+  const sun = new THREE.DirectionalLight(0xfff3e2, knob("sun", 6.5));
   sun.castShadow = true;
   sun.shadow.bias = -0.0003;
   sun.shadow.normalBias = 0.015;
@@ -140,10 +139,10 @@ export async function createView(D, qualityName = "medium") {
   scene.add(sun, sun.target);
 
   // Post-processing (Medium and High).
-  const target = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 });
+  const target = new THREE.WebGLRenderTarget(viewport.clientWidth, viewport.clientHeight, { type: THREE.HalfFloatType, samples: 4 });
   const composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, camera));
-  const gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
+  const gtao = new GTAOPass(scene, camera, viewport.clientWidth, viewport.clientHeight);
   gtao.blendIntensity = 1.0;
   composer.addPass(gtao);
   composer.addPass(new OutputPass());
@@ -151,13 +150,13 @@ export async function createView(D, qualityName = "medium") {
 
   let q = QUALITY[qualityName] ?? QUALITY.medium;
   const resize = () => {
-    camera.aspect = innerWidth / innerHeight;
+    camera.aspect = viewport.clientWidth / Math.max(1, viewport.clientHeight);
     camera.updateProjectionMatrix();
     const ratio = Math.min(devicePixelRatio, q.pixelRatio);
     renderer.setPixelRatio(ratio);
-    renderer.setSize(innerWidth, innerHeight);
+    renderer.setSize(viewport.clientWidth, viewport.clientHeight);
     composer.setPixelRatio(ratio);
-    composer.setSize(innerWidth, innerHeight);
+    composer.setSize(viewport.clientWidth, viewport.clientHeight);
   };
   function setQuality(name) {
     q = QUALITY[name] ?? q;
@@ -172,7 +171,7 @@ export async function createView(D, qualityName = "medium") {
     }
     resize();
   }
-  addEventListener("resize", resize);
+  new ResizeObserver(resize).observe(viewport);
   setQuality(qualityName);
 
   // Shadows: one map that covers what the camera is looking at, tighter (sharper) the closer the

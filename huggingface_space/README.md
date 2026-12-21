@@ -1,8 +1,8 @@
 ---
 title: SMC
-emoji: 🌱
-colorFrom: green
-colorTo: yellow
+emoji: 🛰️
+colorFrom: gray
+colorTo: gray
 sdk: gradio
 sdk_version: 6.32.0
 python_version: '3.13'

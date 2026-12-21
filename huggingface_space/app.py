@@ -17,6 +17,7 @@ import random
 import sys
 import threading
 import uuid
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -36,7 +37,7 @@ from agrisim.policies import STRATEGIES  # noqa: E402
 from agrisim.sim import run_survey  # noqa: E402
 from agrisim.store import RunStore  # noqa: E402
 from agrisim.verdict import Rules, RulesFile, load_rules, save_rules  # noqa: E402
-from agrisim.view3d import VIEWER, write_scene  # noqa: E402
+from agrisim.view3d import VIEWER, scene_dict, write_scene  # noqa: E402
 
 # Some Windows registries map .js to text/plain, which browsers refuse to run as a module.
 mimetypes.add_type("text/javascript", ".js")
@@ -184,6 +185,19 @@ def readings_csv(id: str) -> FileResponse:
 @app.get("/api/run/scene.json")
 def scene_json(id: str) -> FileResponse:
     return _file(id, "scene.json")
+
+
+@cache
+def _example() -> dict[str, Any]:
+    """A reproducible first view, independent of the operator's run store and verdicts."""
+    return scene_dict(run_survey(load(CONFIGS / "demo.yaml"), 7, "planned_survey", budget=20))
+
+
+@app.get("/api/example/scene.json")
+def example_scene() -> dict[str, Any]:
+    """Generate the demonstration once, sharing the same CPU limit as user surveys."""
+    with ONE_AT_A_TIME:
+        return _example()
 
 
 @app.get("/api/run/maps.png")

@@ -70,7 +70,9 @@ export function buildMarkers(view, D) {
 
   return {
     pins,
+    trail,
     nextRing,
+    visible: true,
     /** Colour the flags (call once the colour scale exists). */
     colour(fn) {
       for (const s of D.stops) {
@@ -92,20 +94,20 @@ export function buildMarkers(view, D) {
       }
       lastK = k;
       const rf = rippleAt < 0 ? 1 : (now - rippleAt) / RIPPLE_MS;
-      ripple.visible = rf < 1;
+      ripple.visible = this.visible && rf < 1;
       if (ripple.visible) {
         ripple.scale.setScalar((1 + 2.2 * (1 - (1 - rf) ** 3)) * Math.min(markScale, 2)); // out to about 0.6 m up close
         ripple.material.opacity = 0.85 * (1 - rf) ** 2;
       }
       const sel = selected == null ? null : D.stops[selected];
-      selRing.visible = !!sel && sel.reveal <= t;
+      selRing.visible = this.visible && !!sel && sel.reveal <= t;
       if (selRing.visible) {
         selRing.position.copy(at(sel.x, sel.y, g(sel.x, sel.y) + 0.045));
         selRing.scale.setScalar(markScale);
       }
       const far = Math.min(1, Math.max(0, (markScale - 1.3) / 1.2)); // 0 close up, 1 from far away
       pins.forEach((p, i) => {
-        p.group.visible = D.stops[i].reveal <= t;
+        p.group.visible = this.visible && D.stops[i].reveal <= t;
         p.flag.scale.setScalar(Math.min(markScale, 1.6));
         p.dot.visible = far > 0;
         p.dot.scale.setScalar(markScale);
@@ -113,7 +115,7 @@ export function buildMarkers(view, D) {
         p.dot.children[0].material.opacity = far;
       });
       const next = !state && k < D.N ? D.stops[k] : null;
-      nextRing.visible = !!next;
+      nextRing.visible = this.visible && !!next;
       if (next) {
         nextRing.position.copy(at(next.x, next.y, g(next.x, next.y) + 0.03));
         nextRing.scale.setScalar(still.matches ? 1 : 1 + 0.12 * Math.sin(now / 250)); // pulses while it is the robot's goal

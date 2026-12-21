@@ -4,142 +4,140 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Soil survey replay</title>
-<meta name="description" content="3D replay of one simulated soil-moisture survey: a rover probes a tomato field and maps where it is too dry.">
+<meta name="description" content="3D replay of a simulated rover survey in a tomato field.">
+<script src="./theme.js"></script>
+<link rel="stylesheet" href="./theme.css">
 <link rel="stylesheet" href="./viewer.css">
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/jsm/" } }</script>
 </head>
-<body data-sheet="now">
-<div id="view"></div>
-
-<aside class="col" id="left">
-  <section class="panel" id="intro" aria-labelledby="introTitle">
-    <p class="eyebrow">3D replay of one simulated survey</p>
-    <h1 id="introTitle">Soil-moisture survey</h1>
-    <p>A small robot drives between rows of tomato plants without touching them. At each <b>stop</b> it pushes a <b>probe</b> into the soil and measures how much water is there.</p>
-    <p>From a few dozen measurements it draws a <b>moisture map of the whole field</b>, so a farmer can see which parts are too dry.</p>
-    <p id="runInfo"></p>
-    <div class="row"><button id="helpBtn">How to read this</button><button id="hideIntro" class="quiet">Hide</button></div>
-  </section>
-  <button class="panel" id="introSmall" hidden>What is this?</button>
-
-  <section class="panel" id="layers" aria-labelledby="layersTitle">
-    <h2 id="layersTitle">Colour the ground by</h2>
-    <div id="layerButtons" role="group" aria-labelledby="layersTitle"></div>
-    <p id="layerText"></p>
-    <div id="legendBar" aria-hidden="true"></div>
-    <div id="legendTicks"></div>
-  </section>
-</aside>
-
-<aside class="col" id="right">
-  <section class="panel" id="mission" aria-labelledby="missionTitle">
-    <h2 id="missionTitle">Right now</h2>
-    <ol id="phases" aria-hidden="true"><li></li><li></li><li></li><li></li><li></li><li></li></ol>
-    <div id="status">Loading…</div>
-    <div id="substatus"></div>
-    <div id="reading"></div>
-    <div id="weather"></div>
-    <dl class="stats">
-      <dt>Readings taken</dt><dd id="sReadings">0</dd>
-      <dd class="meter" aria-hidden="true"><span id="sReadingsBar"></span></dd>
-      <dt>Distance driven</dt><dd id="sDistance">0 m</dd>
-      <dt>Plants touched</dt><dd id="sContacts">0</dd>
-      <dt title="Average difference between the robot's map and the real moisture">Map is off by (average)</dt><dd id="sError">no map yet</dd>
-    </dl>
-    <dl id="soilNow" hidden>
-      <dt class="head" id="soilHead">Soil and weather (hidden truth)</dt>
-      <dt>Time of day</dt><dd id="soilClock"></dd>
-      <dt title="Water the sun and the plants are taking from the soil right now">Drying rate</dt><dd id="soilEt"></dd>
-      <dt title="Average real moisture of the whole field">Field moisture</dt><dd id="soilMean"></dd>
-      <dt title="Share of the field that is really below the too-dry line">Really too dry</dt><dd id="soilDry"></dd>
-    </dl>
-    <figure id="trend">
-      <figcaption><span>Map error after each reading</span><span id="trendNow" class="num"></span></figcaption>
-      <svg id="trendSvg" role="img" aria-label="Map error after each reading"></svg>
-    </figure>
-  </section>
-
-  <section class="panel" id="minimap" aria-labelledby="mapTitle">
-    <h2 id="mapTitle">Field from above <span>click a mark to go there</span></h2>
-    <canvas id="mapCanvas" tabindex="0" role="img" aria-label="Top view of the field with every reading so far. Click a reading to jump to that stop."></canvas>
-  </section>
-</aside>
-
-<nav id="sheetTabs" aria-label="Panels">
-  <button data-sheet="now" aria-pressed="true">Now</button>
-  <button data-sheet="ground" aria-pressed="false">Ground</button>
-  <button data-sheet="map" aria-pressed="false">Map</button>
-  <button data-sheet="none" aria-pressed="false">Hide</button>
-</nav>
-
-<section class="panel" id="play" aria-label="Playback">
-  <button id="playBtn"></button>
-  <div class="group">
-    <button class="icon" id="prevStop" title="Previous stop (←)" aria-label="Previous stop"><svg viewBox="0 0 16 16"><path d="M3 2h2v12H3zM14 2v12L6 8z"/></svg></button>
-    <button class="icon" id="nextStop" title="Next stop (→)" aria-label="Next stop"><svg viewBox="0 0 16 16"><path d="M11 2h2v12h-2zM2 2v12l8-6z"/></svg></button>
+<body>
+<main id="workspace">
+  <div id="toolbar">
+    <div class="group" id="cams" role="group" aria-label="Camera"></div>
+    <span class="sp"></span>
+    <label id="ground"><svg class="ic" aria-hidden="true"><use href="./icons.svg#layers-subtract"></use></svg><select aria-label="Ground layer" id="layerButtons"></select></label>
+    <button id="sceneBtn" popovertarget="objects" title="Scene visibility" aria-label="Scene visibility"><svg class="ic" aria-hidden="true"><use href="./icons.svg#cube"></use></svg><span>Scene</span></button>
+    <button id="helpBtn" title="Replay help and graphics settings (?)" aria-label="Replay help and graphics settings"><svg class="ic" aria-hidden="true"><use href="./icons.svg#help"></use></svg></button>
+    <button id="inspectorBtn" title="Toggle inspector" aria-label="Toggle inspector"><svg class="ic" aria-hidden="true"><use href="./icons.svg#layout-list"></use></svg></button>
   </div>
-  <div id="timeline">
-    <div id="tlTrack" aria-hidden="true"><div id="tlFill"></div></div>
-    <input id="time" type="range" min="0" max="1" step="0.1" value="0" aria-label="Mission time">
+  <div id="objects" popover>
+    <h2>Scene visibility</h2>
+    <label><svg class="ic" aria-hidden="true"><use href="./icons.svg#car-4wd"></use></svg> Rover <input id="showRover" type="checkbox" checked></label>
+    <label><svg class="ic" aria-hidden="true"><use href="./icons.svg#plant-2"></use></svg> Plant rows <input id="showPlants" type="checkbox" checked></label>
+    <label><svg class="ic" aria-hidden="true"><use href="./icons.svg#route"></use></svg> Driven path <input id="showPath" type="checkbox" checked></label>
+    <label><svg class="ic" aria-hidden="true"><use href="./icons.svg#map-pin"></use></svg> Probe markers <input id="showMarks" type="checkbox" checked></label>
   </div>
-  <span id="clock" class="num">0:00 / 0:00</span>
-  <div class="sep"></div>
-  <div id="speeds" class="group" role="group" aria-label="Speed"></div>
-  <label class="check"><input id="slow" type="checkbox" checked> Slow at stops</label>
-  <div class="sep"></div>
-  <div id="cams" class="group" role="group" aria-label="Camera"></div>
-  <button class="icon" id="helpBtn2" title="How to read this (?)" aria-label="How to read this"><svg viewBox="0 0 16 16"><path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm.9 11.2H7.1v-1.7h1.8zm1.6-5.4c-.3.5-.8.9-1.3 1.2-.4.3-.5.5-.5 1v.3H7.1v-.4c0-.9.3-1.4 1-1.9.5-.3.8-.6.8-1.1 0-.5-.4-.8-.9-.8-.6 0-1 .4-1 1H5.3c0-1.6 1.2-2.6 2.8-2.6 1.6 0 2.6.9 2.6 2.1 0 .4-.1.8-.2 1.2z"/></svg></button>
-</section>
-
-<div id="toasts" role="status" aria-live="polite"></div>
-<div class="tag" id="tagRobot">Robot</div>
-<div class="tag next" id="tagNext">Next stop</div>
+  <section id="viewport" aria-label="3D field">
+    <div id="view"></div>
+    <div id="toasts" role="status" aria-live="polite"></div>
+    <div class="tag" id="tagRobot">Rover</div>
+    <div class="tag" id="tagNext">Next stop</div>
+    <div id="layers">
+      <p id="layerText"></p>
+      <div id="legendBar" aria-hidden="true"></div>
+      <div id="legendTicks"></div>
+    </div>
+    <div id="flat" hidden>
+      <p>2D field view · 3D rendering unavailable</p>
+      <button id="retry3d">Retry 3D</button>
+    </div>
+  </section>
+  <div id="readout">
+    <svg class="ic" aria-hidden="true"><use href="./icons.svg#crosshair"></use></svg><span id="position" class="num"></span>
+    <span class="sp"></span><span id="weather"></span><span id="controlsHint">Drag to orbit · Scroll to zoom</span>
+  </div>
+  <aside id="inspector" aria-label="Survey inspector">
+    <section id="mission">
+      <h2><svg class="ic" aria-hidden="true"><use href="./icons.svg#dashboard"></use></svg> Rover telemetry <span id="progress" class="num"></span></h2>
+      <div class="content">
+        <strong id="status">Loading…</strong>
+        <div class="dim" id="substatus"></div>
+        <ol id="phases" aria-hidden="true"><li></li><li></li><li></li><li></li><li></li><li></li></ol>
+        <div id="reading"></div>
+        <dl class="stats">
+          <dt>Distance driven</dt><dd id="sDistance"></dd>
+          <dt>Plant contacts</dt><dd id="sContacts"></dd>
+          <dt>Lowest moisture</dt><dd id="sDriest"></dd>
+          <dt>Map error <span class="dim">(RMSE)</span></dt><dd id="sError"></dd>
+        </dl>
+        <figure id="trend">
+          <svg id="trendSvg" role="img" aria-label="Map error after each reading"></svg>
+        </figure>
+        <details id="soilNow" hidden>
+          <summary id="soilHead"></summary>
+          <dl class="stats">
+            <dt>Local time</dt><dd id="soilClock"></dd>
+            <dt>Drying rate</dt><dd id="soilEt"></dd>
+            <dt>Actual moisture</dt><dd id="soilMean"></dd>
+            <dt>Dry area</dt><dd id="soilDry"></dd>
+          </dl>
+        </details>
+      </div>
+    </section>
+    <section id="minimap">
+      <h2><svg class="ic" aria-hidden="true"><use href="./icons.svg#map"></use></svg> Moisture map <span class="num" id="size"></span></h2>
+      <div class="content">
+        <canvas id="mapCanvas" tabindex="0" role="img" aria-label="Estimated moisture, rover path and probe points. Click a point or use the arrow keys to inspect readings."></canvas>
+        <div id="mapKey" class="dim"><span>Dry</span><i></i><span>Wet</span></div>
+      </div>
+    </section>
+    <section id="points">
+      <h2><svg class="ic" aria-hidden="true"><use href="./icons.svg#map-pin"></use></svg> Probe points <span class="num" id="sReadings"></span></h2>
+      <p id="noPoints" class="dim">Readings appear at the first stop.</p>
+      <div id="pointTable" hidden>
+        <div class="point dim"><span>Stop</span><span>X (m)</span><span>Y (m)</span><span>Water</span></div>
+        <div id="pointRows" aria-label="Select a reading to jump to its location"></div>
+      </div>
+    </section>
+  </aside>
+  <section id="play" aria-label="Playback">
+    <div class="transport">
+      <div class="group">
+        <button id="start" title="Beginning (Home)" aria-label="Beginning"><svg class="ic" aria-hidden="true"><use href="./icons.svg#player-skip-back"></use></svg></button>
+        <button id="prevStop" title="Previous stop (←)" aria-label="Previous stop"><svg class="ic" aria-hidden="true"><use href="./icons.svg#chevron-right"></use></svg></button>
+        <button id="playBtn"></button>
+        <button id="nextStop" title="Next stop (→)" aria-label="Next stop"><svg class="ic" aria-hidden="true"><use href="./icons.svg#chevron-right"></use></svg></button>
+        <button id="end" title="End of survey (End)" aria-label="End of survey"><svg class="ic" aria-hidden="true"><use href="./icons.svg#player-skip-forward"></use></svg></button>
+      </div>
+      <span id="clock" class="num">0:00 / 0:00</span>
+      <span class="sp"></span>
+      <label class="check"><input id="slow" type="checkbox"> Slow at stops</label>
+      <select id="speeds" aria-label="Playback speed"></select>
+    </div>
+    <div id="timeline">
+      <div id="ruler" aria-hidden="true"></div>
+      <div id="tlTrack" aria-hidden="true"><div id="tlFill"></div></div>
+      <input id="time" type="range" min="0" max="1" step="any" value="0" aria-label="Mission time">
+    </div>
+  </section>
+</main>
 <div id="tip" role="tooltip"></div>
-
 <dialog id="help" aria-labelledby="helpTitle">
-  <button class="quiet close" id="closeHelp" aria-label="Close">Close</button>
-  <h1 id="helpTitle">How to read this</h1>
-  <dl>
-    <dt>The robot</dt><dd>A 4-wheel rover about 57 cm long. Each side's two wheels hang from a rocker beam, so all four stay on the ground over clods and ruts. It only drives along the paths between plant rows and turns around at the ends of the field, so it never touches a plant. The tower in the open bay between the wheels raises and lowers the soil probe.</dd>
-    <dt>A stop</dt><dd>The robot parks, lowers the probe, pushes its three metal rods 6 cm into the soil, measures for a moment, pulls it out through brushes that wipe it clean, blows it dry with air, and checks it is clean before driving on. The six bars at the top of "Right now" follow those steps.</dd>
-    <dt>Flags and dots</dt><dd>Every place the robot measured gets a flag, coloured by the moisture it measured. From far away the flag becomes a dot. Point at one to see its value; click it to select it. A grey mark means the probe failed at that spot.</dd>
-    <dt>Moisture, in %</dt><dd>How much of the soil's volume is water. 25% means a quarter of the soil volume is water. Below <span id="helpDry"></span> counts as too dry here.</dd>
-    <dt>Robot's map</dt><dd>The robot's best guess for every spot in the field, filled in between its marks. It gets better with every reading.</dd>
-    <dt>Real moisture</dt><dd>The true moisture, which exists only because this is a simulation. The robot never sees it. Compare the two to judge the map.</dd>
-    <dt>Map error</dt><dd>How far the robot's map is from the truth at each spot. "Map is off by" is the average of that, in % points; the small chart shows it after every reading.</dd>
-    <dt>Uncertainty</dt><dd>How unsure the robot is about each spot: high far from any mark, low near one.</dd>
-    <dt>Time bar</dt><dd>Each tick is a reading, coloured like its flag. Blue stretches are rain; a green strip along the bottom is drip irrigation running. A red line would be a plant touched.</dd>
-    <dt>Plants touched</dt><dd>How many times the robot's body overlapped a plant's leaves. The goal is always 0.</dd>
-  </dl>
-  <h2>Controls</h2>
-  <p class="dim">Mouse: drag to turn the view, right-drag to slide it, scroll to zoom.</p>
-  <ul class="keys">
-    <li><kbd>Space</kbd> play or pause</li>
-    <li><kbd>←</kbd><kbd>→</kbd> previous or next stop</li>
-    <li><kbd>1</kbd>–<kbd>5</kbd> ground colours</li>
-    <li><kbd>F</kbd> follow the robot</li>
-    <li><kbd>D</kbd> drone view</li>
-    <li><kbd>O</kbd> whole field from above</li>
-    <li><kbd>Esc</kbd> close, or clear the selection</li>
-    <li><kbd>?</kbd> this help</li>
-  </ul>
-  <h2>Graphics</h2>
-  <label class="setting"><select id="quality" aria-describedby="qualityHint">
-      <option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
-    </select><span class="dim" id="qualityHint">Auto watches the frame rate and steps down if the replay stutters. The choice is remembered.</span></label>
-  <p class="dim">The soil and probe numbers are placeholders until they are calibrated with real field data, so treat the values as an example, not a measurement.</p>
+  <button id="closeHelp" aria-label="Close">Close</button>
+  <h1 id="helpTitle">Soil-moisture survey</h1>
+  <p id="runInfo"></p>
+  <h2>Navigate the field</h2>
+  <p>Drag to orbit, right-drag to pan and scroll to zoom. Press F to follow the rover, D for drone view or O for the whole field. Use Scene to hide plants or markers.</p>
+  <p>Space plays or pauses. The arrow keys move between stops. Use Home or End to see the start or finish. Select a flag, point or table row to pause at a reading. Press Esc to clear it.</p>
+  <h2>Read the survey</h2>
+  <p>The rover lowers and inserts its probe, measures, retracts, dries and checks the probe. Enable Slow at stops to watch these six phases.</p>
+  <p>Water is a percentage of soil volume. Below <span id="helpDry"></span> counts as dry. A grey mark with no value means the probe failed. Timeline marks show readings, blue bands show rain and striped bands show irrigation.</p>
+  <p>Keys 1 to 5 switch between the rover’s estimate, simulated truth, absolute map error, uncertainty and plain soil. Only the simulator knows the true moisture. RMSE measures the overall map error in m³/m³. The rover uses probe readings alone.</p>
+  <h2>Graphics quality</h2>
+  <select id="quality" aria-label="Graphics quality">
+    <option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
+  </select>
+  <p class="dim">Auto adjusts to your frame rate. Soil and probe settings are simulated and need field calibration.</p>
 </dialog>
-
-<div id="loading">
-  <div class="box">
-    <p class="eyebrow">Soil-moisture survey</p>
-    <h1>Loading the field</h1>
+<div id="loading" role="status">
+  <div>
+    <h1>Loading survey</h1>
     <ol id="loadSteps">
-      <li data-step="data">Reading the survey</li>
-      <li data-step="sky">Lighting the sky</li>
-      <li data-step="field">Shaping the ground and planting the rows</li>
-      <li data-step="rover">Building the rover</li>
-      <li data-step="first">Drawing the first frame</li>
+      <li data-step="data">Reading survey data</li>
+      <li data-step="sky">Preparing lighting</li>
+      <li data-step="field">Building field geometry</li>
+      <li data-step="rover">Positioning the rover</li>
+      <li data-step="first">Rendering the first frame</li>
     </ol>
     <div class="error" id="loadError" hidden></div>
   </div>

@@ -26,23 +26,32 @@ export const swatch = (v) => (v == null ? "#8a8f94" : `#${moistureColour(v, tmpS
 const FADE_MS = 650;
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 
+function gradient(stops) {
+  const lo = stops[0][0];
+  const span = stops.at(-1)[0] - lo;
+  return `linear-gradient(90deg, ${stops.map(([v, color]) => `${color} ${100 * (v - lo) / span}%`).join(", ")})`;
+}
+
 export function createLayers(D, field) {
   const { S, DRY } = D;
   const milli = (v) => (v == null ? null : v / 1000);
   const moistTicks = () => [[0.05, "5% dry"], [DRY, `${pct(DRY)} dry line`, true], [0.3, "30%"], [0.45, "45% wet"]];
   const LAYERS = [
-    { label: "Robot's map", stops: MOIST, alpha: 0.62, value: (i, k) => milli(S.estimate[k][i]), ticks: moistTicks,
-      text: "What the robot thinks the soil moisture is everywhere, worked out from its marks so far. Watch it sharpen with every reading." },
-    { label: "Real moisture", stops: MOIST, alpha: 0.62, value: (i, k) => milli(D.truthAt(k)[i]), ticks: moistTicks,
-      text: "The true moisture in this simulated field (it changes with the weather and irrigation). The robot never sees it; it is here so you can check the robot's map against it." },
+    { label: "Rover map", stops: MOIST, alpha: 0.62, value: (i, k) => milli(S.estimate[k][i]), ticks: moistTicks,
+      text: "Estimated water content from probe readings." },
+    { label: "Ground truth", stops: MOIST, alpha: 0.62, value: (i, k) => milli(D.truthAt(k)[i]), ticks: moistTicks,
+      text: "Simulated moisture, hidden from the rover." },
     { label: "Map error", stops: ERR, alpha: 0.8, value: (i, k) => (S.estimate[k][i] == null ? null : Math.abs(S.estimate[k][i] - D.truthAt(k)[i]) / 1000),
       ticks: () => [[0, "spot on"], [0.025, "2.5"], [0.05, "5"], [0.1, "10+ % points"]],
-      text: "How far the robot's map is from the truth at each spot. Pale = about right, dark red = wrong by 10 % points or more." },
+      text: "Absolute difference from simulated moisture." },
     { label: "Uncertainty", stops: UNC, alpha: 0.8, value: (i, k) => milli(S.sd[k][i]),
       ticks: () => [[0, "sure"], [0.035, "somewhat"], [0.07, "unsure"]],
-      text: "How unsure the robot is about each spot. It is sure near its marks and unsure far from them; that is where it would help to measure next." },
-    { label: "Plain soil", stops: null, ticks: () => [], text: "No colours: just the field as it looks." },
+      text: "Higher values indicate less certainty." },
+    { label: "Plain soil", stops: null, ticks: () => [], text: "" },
   ];
+  const picker = $("layerButtons");
+  picker.onchange = () => api.onPick?.(Number(picker.value));
+  $("mapKey").querySelector("i").style.background = gradient(MOIST);
   const cells = S.grid.nx * S.grid.ny;
   const tmp = new THREE.Color();
   let layer = 0;
@@ -93,7 +102,8 @@ export function createLayers(D, field) {
   function showInfo() {
     const L = LAYERS[layer];
     $("layerText").textContent = L.text;
-    for (const [i, b] of [...$("layerButtons").children].entries()) b.setAttribute("aria-pressed", String(i === layer));
+    picker.value = String(layer);
+    $("layers").hidden = !L.stops;
     const bar = $("legendBar");
     const ticks = $("legendTicks");
     bar.style.display = ticks.style.display = L.stops ? "" : "none";
@@ -114,12 +124,6 @@ export function createLayers(D, field) {
       paint(k);
     },
   };
-  LAYERS.forEach((L, i) => {
-    const b = document.createElement("button");
-    b.textContent = L.label;
-    b.title = `Key ${i + 1}`;
-    b.onclick = () => api.onPick?.(i);
-    $("layerButtons").appendChild(b);
-  });
+  LAYERS.forEach((layer, i) => picker.add(new Option(layer.label, String(i))));
   return api;
 }

@@ -102,8 +102,6 @@ const Tour = (() => {
     firstVisit(cfg) {
       const m = location.hash.match(/tour=(\d+)/);
       if (m) return this.start(cfg, +m[1] - 1);
-      let seen = false; try { seen = localStorage.getItem(cfg.key) === '1'; } catch (e) {}
-      if (!seen) setTimeout(() => this.start(cfg), 600);
     }
   };
 })();

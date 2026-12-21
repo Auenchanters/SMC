@@ -56,7 +56,7 @@ export function buildPlants(view, D, { low = false } = {}) {
   const BLOBS = 4;
   const leaves = new THREE.InstancedMesh(frondGeometry(), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.75 }), stems.length * FRONDS);
   const blobs = new THREE.InstancedMesh(lumpyBall(rand), new THREE.MeshStandardMaterial({ roughness: 0.9 }), stems.length * BLOBS);
-  const stemMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.008, 0.013, 1, 6).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: 0x4d7a2a, roughness: 0.8 }), stems.length);
+  const stemMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.008, 0.013, 1, 6).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: 0x5f7545, roughness: 0.8 }), stems.length);
   // Stakes: rough poles of wood or bamboo, not at every plant, uneven in height and leaning a little.
   const stakeGeo = new THREE.CylinderGeometry(0.009, 0.013, 1, 7, 4).translate(0, 0.5, 0);
   {
@@ -71,7 +71,7 @@ export function buildPlants(view, D, { low = false } = {}) {
   const fruits = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 14, 10), new THREE.MeshStandardMaterial({ roughness: 0.35 }), fruitCounts.reduce((a, b) => a + b, 0));
   const o = new THREE.Object3D();
   const colour = new THREE.Color();
-  const greens = [0x3e7d2a, 0x4a8a30, 0x356e24, 0x548f34, 0x2f6421].map((c) => new THREE.Color(c));
+  const greens = [0x526d42, 0x637f51, 0x4d623c, 0x688254, 0x43563c].map((c) => new THREE.Color(c));
   const ripeness = [0xc4271b, 0xd23a1e, 0xe0631c, 0x9fb33a, 0x6d9a2c].map((c) => new THREE.Color(c));
   let li = 0;
   let fi = 0;
@@ -170,4 +170,5 @@ export function buildPlants(view, D, { low = false } = {}) {
     m.receiveShadow = true;
     view.scene.add(m);
   }
+  return [leaves, blobs, stemMesh, stakes, fruits, twine];
 }

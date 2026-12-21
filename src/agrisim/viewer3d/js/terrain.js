@@ -154,7 +154,8 @@ export function soilMaterial(D, renderer) {
   const tintData = new Uint8Array(G.nx * G.ny * 4);
   const tintTex = new THREE.DataTexture(tintData, G.nx, G.ny);
   tintTex.magFilter = tintTex.minFilter = THREE.LinearFilter;
-  tintTex.colorSpace = THREE.SRGBColorSpace;
+  // layers.js already writes linear THREE.Color components. Avoid a second sRGB decode.
+  tintTex.colorSpace = THREE.LinearSRGBColorSpace;
 
   const uniforms = {
     uColA: { value: tex("farm_soil_color", true) },

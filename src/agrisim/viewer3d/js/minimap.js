@@ -90,7 +90,7 @@ export function createMinimap(D, { onPick, onHover }) {
     const next = e.key === "Enter" ? Math.max(0, at) : e.key === "ArrowRight" ? Math.min(seen.length - 1, at + 1) : Math.max(0, at - 1);
     onPick(seen[next].i);
   });
-  addEventListener("resize", size);
+  new ResizeObserver(() => { if (canvas.clientWidth && canvas.clientWidth !== W) size(); }).observe(canvas);
   size();
 
   return {
@@ -114,11 +114,11 @@ export function createMinimap(D, { onPick, onHover }) {
       paintHeat(k);
       g.clearRect(0, 0, W, H);
       // soil, the map so far, the plant rows
-      g.fillStyle = "#2b241d";
+      g.fillStyle = "#37383c";
       g.fillRect(PAD, PAD, LX * scale, LY * scale);
       g.imageSmoothingEnabled = true;
       g.drawImage(heat, PAD, PAD, G.nx * G.res * scale, G.ny * G.res * scale);
-      g.strokeStyle = "rgba(60, 120, 50, 0.9)";
+      g.strokeStyle = "rgba(20, 23, 27, 0.46)";
       g.lineWidth = 1.5;
       const x0 = D.F.headland;
       for (const y of S.rows_y) {
