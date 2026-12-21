@@ -78,6 +78,9 @@ function display(run, autoplay = false) {
   ];
   if (run) {
     info.push(['Verdict', {SUCCESS:'Success', PARTIAL:'Partial', FAIL:'Failed'}[run.verdict] ?? run.verdict]);
+    if (run.valve_schedule) {
+      info.push(['Irrigation', `${run.valve_schedule.zones_to_irrigate}/${run.valve_schedule.zone_count} zones · ${run.valve_schedule.total_litres} L`]);
+    }
     $('csv').href = '/api/run/readings.csv?id=' + id;
     $('open').href = '/console#' + id;
   }

@@ -107,7 +107,13 @@ def save_figure(result: "RunResult", path: Path) -> None:
 
 
 def save_run(result: "RunResult", out_dir: Path) -> None:
-    """Write config, metrics, grids, probes, path and a 2x2 figure into an existing folder."""
+    """Write config, metrics, grids, probes, path, irrigation plan, and a 2x2 figure."""
+    from agrisim.irrigation import (
+        build_irrigation_plan,
+        write_irrigation_plan_csv,
+        write_valve_schedule_json,
+    )
+
     with (out_dir / "config.yaml").open("w", encoding="utf-8") as fh:
         yaml.safe_dump(result.cfg.model_dump(mode="json"), fh, sort_keys=False)
     with (out_dir / "metrics.json").open("w", encoding="utf-8") as fh:
@@ -124,4 +130,7 @@ def save_run(result: "RunResult", out_dir: Path) -> None:
         w = csv.writer(fh)
         w.writerow(["t_s", "x_m", "y_m", "theta_rad"])
         w.writerows(np.column_stack([result.times, result.poses]).tolist())
+    plan = build_irrigation_plan(result.cfg, result.layout, result.grid, result.mean, result.var)
+    write_irrigation_plan_csv(plan, out_dir / "irrigation_plan.csv")
+    write_valve_schedule_json(plan, out_dir / "valve_schedule.json")
     save_figure(result, out_dir / "maps.png")

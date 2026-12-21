@@ -8,19 +8,20 @@ Verified against the tree, not assumed:
 
 | Capability | State |
 |---|---|
-| Simulated field, probe, rover, mapping, metrics | works (`src/agrisim`, 23 modules) |
-| CLI: `run`, `view`, `bench`, `suite`, `gate`, `train`, `eval` | works |
+| Simulated field, probe, rover, mapping, metrics | works (`src/agrisim`, 26 modules) |
+| CLI: `run`, `view`, `bench`, `suite`, `gate`, `train`, `eval`, `calibrate`, `irrigate`, `robot-run` | works |
 | agribench v1: 8 tasks, 12 real baselines, 2 oracles, fresh-field protocol | works; entry **75.2** (full tier `6690e33`), below state of the art |
 | Run store (`src/agrisim/store.py`, WAL SQLite) & verdict rules (`src/agrisim/verdict.py`) | works for local & Space runs; multi-farm schema/migrations not started |
+| Real-readings ingest & calibration pipeline (`src/agrisim/calibrate.py`, `agrisim calibrate`) | **implemented & tested** (CSV dedup, lab bias/noise/slope, hard-soil threshold, variogram fit → `calibration.json` + `MEASURED` YAML); awaiting physical S0 field CSVs |
+| Per-zone irrigation plan & asymmetric water regret (`src/agrisim/irrigation.py`, `agrisim irrigate`) | **implemented & tested** (written on every run as `irrigation_plan.csv` + `valve_schedule.json` and exposed in Space Console/Simulator) |
+| Rover hardware transport & safety executor (`src/agrisim/robot.py`, `agrisim robot-run`) | **implemented & tested** (CRC32 JSONL framing, `StreamTransport`, `MockTransport`, geofence/E-stop/link-loss/30%-SoC `SafetyGuard`); awaiting physical rover firmware |
 | Web simulator & console (`huggingface_space/app.py`, Space `Auenchanters/SMC`) | works (ephemeral Space disk; no paid persistent volume) |
 | Public hydrology fit (`scripts/calibrate_cookfarm.py`, `docs/CALIBRATION.md`) | done (daily Cook Farm rain-fed network); sub-hour drip calibration not done |
 | Mission packaging (`ai_agronomist/run_mission.py` → folder) | works, verified end to end |
 | AI debrief (Ollama `qwen3.5:4b`, computed verdict, validation) | works (`ai_agronomist/write_debrief.py`) |
 | Legacy local control panel | Streamlit single-user (`ai_agronomist/control_centre_app.py`) |
-| Real probe readings from our own tomato plot | **nothing** — every tomato-field number is still a PLACEHOLDER |
-| Real rover link (serial, radio, MQTT) | **nothing** |
-| Multi-farm, multi-user, auth | **nothing** |
-| Irrigation plan as a deliverable | **nothing** |
+| Real physical probe readings from our own tomato plot | **still needed (Gate S0)** — software pipeline ready, zero field CSVs collected yet |
+| Multi-farm, multi-user, cloud sync | **not started** (Phase 5) |
 
 Two consequences that set the order:
 

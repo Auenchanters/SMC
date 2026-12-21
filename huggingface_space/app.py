@@ -318,12 +318,27 @@ def one_run(id: str) -> dict[str, Any]:
         (f for f in ("debrief.md", "executive_report.md") if (folder / f).is_file()), None
     )
     scene = folder / "scene.json"
+    valve_path = folder / "valve_schedule.json"
+    valve_summary: dict[str, Any] | None = None
+    if valve_path.is_file():
+        try:
+            raw_v = json.loads(valve_path.read_text(encoding="utf-8"))
+            if isinstance(raw_v, dict):
+                valve_summary = {
+                    "total_litres": raw_v.get("total_litres"),
+                    "zones_to_irrigate": raw_v.get("zones_to_irrigate"),
+                    "zone_count": len(raw_v.get("valves", [])),
+                }
+        except (OSError, ValueError):
+            valve_summary = None
     return {
         **row,
         "stops": stops,
         "scene": scene.is_file(),
         "rmse": _rmse_series(id, scene),
         "maps": (folder / "maps.png").is_file(),
+        "irrigation_plan": (folder / "irrigation_plan.csv").is_file(),
+        "valve_schedule": valve_summary,
         "debrief": (folder / debrief).read_text(encoding="utf-8") if debrief else None,
     }
 
@@ -336,6 +351,30 @@ def readings_csv(id: str) -> FileResponse:
         folder,
         "probes.csv",
         download=f"readings_{safe_name}.csv",
+        cache="private, max-age=3600",
+    )
+
+
+@app.get("/api/run/irrigation_plan.csv")
+def irrigation_plan_csv(id: str) -> FileResponse:
+    _, folder = _row_and_folder(id)
+    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in id)
+    return _file(
+        folder,
+        "irrigation_plan.csv",
+        download=f"irrigation_plan_{safe_name}.csv",
+        cache="private, max-age=3600",
+    )
+
+
+@app.get("/api/run/valve_schedule.json")
+def valve_schedule_json(id: str) -> FileResponse:
+    _, folder = _row_and_folder(id)
+    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in id)
+    return _file(
+        folder,
+        "valve_schedule.json",
+        download=f"valve_schedule_{safe_name}.json",
         cache="private, max-age=3600",
     )
 

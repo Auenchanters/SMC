@@ -104,8 +104,12 @@ const Tour = (() => {
       go(at);
     },
     firstVisit(cfg) {
+      if (!cfg?.steps?.length) return;
       const m = location.hash.match(/tour=(\d+)/);
-      if (m) return this.start(cfg, +m[1] - 1);
+      if (m) {
+        const idx = Math.max(0, Math.min(+m[1] - 1, cfg.steps.length - 1));
+        return this.start(cfg, idx);
+      }
     }
   };
 })();

@@ -409,5 +409,181 @@ def evaluate(
     typer.echo(f"wrote {out_dir}")
 
 
+@app.command()
+def calibrate(
+    readings: Annotated[
+        Path, typer.Option("--readings", exists=True, dir_okay=False, help="Field probes CSV")
+    ],
+    lab: Annotated[
+        Path | None,
+        typer.Option("--lab", exists=True, dir_okay=False, help="Optional paired lab CSV"),
+    ] = None,
+    extends: Annotated[
+        str, typer.Option(help="Base YAML referenced by generated scenario")
+    ] = "../demo.yaml",
+    out: Annotated[Path, typer.Option(help="Output folder for calibration files")] = Path(
+        "runs/calibration"
+    ),
+) -> None:
+    """Ingest real probe/lab CSVs and emit calibration.json + a MEASURED scenario YAML."""
+    from agrisim.calibrate import (
+        calibrate_field,
+        write_calibrated_scenario_yaml,
+        write_calibration_json,
+    )
+
+    try:
+        report = calibrate_field(readings, lab)
+    except (ValueError, OSError) as exc:
+        raise typer.BadParameter(str(exc)) from None
+    out_dir = _out_root(out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cal_json = write_calibration_json(report, out_dir / "calibration.json")
+    cal_yaml = write_calibrated_scenario_yaml(report, out_dir / "calibrated.yaml", extends=extends)
+    v = report.variogram
+    typer.echo(
+        f"readings       {report.n_readings_dedup} dedup ({v.n_valid} valid, {v.n_failed} failed)"
+    )
+    typer.echo(
+        f"soil           mean {v.mean_vwc:.4f}, std {v.std_vwc:.4f}, "
+        f"range {v.range_m if v.range_m is not None else 'n/a'} m"
+    )
+    if report.probe is not None:
+        p = report.probe
+        typer.echo(
+            f"probe          bias {p.bias_vwc:+.4f} +/- {p.bias_ci95_half:.4f}, "
+            f"noise_std {p.noise_std_vwc:.4f}, ubRMSE {p.ubrmse:.4f} (n={p.n_pairs})"
+        )
+    if report.hard_soil is not None:
+        h = report.hard_soil
+        typer.echo(
+            f"hard soil      threshold ~{h.estimated_threshold_vwc:.3f} VWC, "
+            f"dry fail rate {h.dry_failure_rate * 100:.1f}%"
+        )
+    typer.echo(f"wrote          {cal_json}")
+    typer.echo(f"wrote          {cal_yaml}")
+
+
+@app.command()
+def irrigate(
+    run_dir: Annotated[
+        Path, typer.Argument(exists=True, file_okay=False, help="Finished agrisim run folder")
+    ],
+    root_depth_m: Annotated[
+        float, typer.Option("--root-depth", min=0.05, max=1.0, help="Root-zone depth (m)")
+    ] = 0.15,
+    segments: Annotated[
+        int, typer.Option(min=1, max=8, help="Irrigation segments per plant row")
+    ] = 1,
+    z_alpha: Annotated[
+        float, typer.Option(min=0.0, max=3.0, help="Uncertainty conservatism multiplier")
+    ] = 1.0,
+    emitter_lph: Annotated[
+        float, typer.Option(min=0.1, max=20.0, help="Drip emitter flow (L/h)")
+    ] = 1.0,
+) -> None:
+    """Compute per-zone irrigation_plan.csv, valve_schedule.json, and offline water regret."""
+    import json
+
+    import numpy as np
+
+    from agrisim.field import FieldLayout
+    from agrisim.irrigation import (
+        build_irrigation_plan,
+        evaluate_water_regret,
+        write_irrigation_plan_csv,
+        write_valve_schedule_json,
+    )
+    from agrisim.mapping import GridSpec
+    from agrisim.sim import world_rngs
+
+    cfg_path = run_dir / "config.yaml"
+    est_path = run_dir / "estimate.npy"
+    var_path = run_dir / "variance.npy"
+    met_path = run_dir / "metrics.json"
+    if not all(p.is_file() for p in (cfg_path, est_path, var_path, met_path)):
+        raise typer.BadParameter(f"{run_dir} is missing config/estimate/variance/metrics files")
+    cfg = _load(cfg_path)
+    seed = int(json.loads(met_path.read_text(encoding="utf-8")).get("seed", 0))
+    layout = FieldLayout.generate(cfg.field, world_rngs(seed)[0])
+    grid = GridSpec.for_field(cfg.field, cfg.mapping.output_resolution)
+    mean = np.load(est_path)
+    var = np.load(var_path)
+    plan = build_irrigation_plan(
+        cfg,
+        layout,
+        grid,
+        mean,
+        var,
+        root_depth_m=root_depth_m,
+        z_alpha=z_alpha,
+        segments_per_row=segments,
+    )
+    csv_path = write_irrigation_plan_csv(plan, run_dir / "irrigation_plan.csv")
+    json_path = write_valve_schedule_json(
+        plan, run_dir / "valve_schedule.json", emitter_l_per_h=emitter_lph
+    )
+    typer.echo(
+        f"irrigation     {plan.zones_to_irrigate}/{len(plan.zones)} zones, "
+        f"total {plan.total_litres:.1f} L (target {plan.target_vwc:.3f}, z={z_alpha:.1f})"
+    )
+    truth_path = run_dir / "truth.npy"
+    if truth_path.is_file():
+        reg = evaluate_water_regret(
+            plan, layout, grid, np.load(truth_path), segments_per_row=segments
+        )
+        typer.echo(
+            f"water regret   {reg.asymmetric_regret_l:.1f} L vs uniform "
+            f"{reg.uniform_regret_l:.1f} L "
+            f"(saved {reg.water_saved_vs_uniform_l:.1f} L / {reg.water_saved_pct:.1f}%)"
+        )
+    typer.echo(f"wrote          {csv_path}")
+    typer.echo(f"wrote          {json_path}")
+
+
+@app.command(name="robot-run")
+def robot_run(
+    config: ConfigOpt,
+    seed: Annotated[int, typer.Option(min=0, help="Run seed for mock transport")] = 7,
+    policy: Annotated[str, typer.Option(help="Probing strategy")] = "planned_survey",
+    budget: Annotated[int | None, typer.Option(help="Probe budget (default: config)")] = None,
+    initial_soc: Annotated[
+        float, typer.Option(min=0.05, max=1.0, help="Initial battery SoC (mock)")
+    ] = 0.95,
+    out: Annotated[Path, typer.Option(help="Root folder for run outputs")] = Path("runs"),
+    scene: Annotated[
+        bool, typer.Option("--scene", help="Also write scene.json for 3D view")
+    ] = False,
+) -> None:
+    """Execute a mission through the Phase-2 RoverTransport + SafetyGuard mock executor."""
+    from agrisim.io import new_dir, run_dir_name, save_run
+    from agrisim.policies import STRATEGIES
+    from agrisim.robot import MissionExecutor, MockTransport
+
+    valid = (*STRATEGIES, "full_coverage")
+    if policy not in valid:
+        raise typer.BadParameter(f"unknown policy {policy!r}; choose from {valid}")
+    if budget is not None and budget < 1:
+        raise typer.BadParameter("--budget must be at least 1")
+    cfg = _load(config)
+    transport = MockTransport(cfg, seed=seed, initial_soc=initial_soc)
+    report = MissionExecutor(cfg, transport).run(policy=policy, budget=budget)
+    out_dir = new_dir(_out_root(out), f"robot_{run_dir_name(seed)}")
+    save_run(report.result, out_dir)
+    if scene:
+        from agrisim.view3d import write_scene
+
+        write_scene(report.result, out_dir)
+    typer.echo(f"status         {report.status} ({report.reason})")
+    typer.echo(f"commands       {report.commands_sent}")
+    typer.echo(f"battery        {report.final_telemetry.battery_soc * 100:.1f}% SoC")
+    typer.echo(
+        f"probes / RMSE  {report.result.run_metrics.valid_probes}/"
+        f"{report.result.run_metrics.probes_used}  RMSE {report.result.map_metrics.rmse:.4f}"
+    )
+    typer.echo(f"plant contacts {report.result.run_metrics.plant_contacts}")
+    typer.echo(f"wrote          {out_dir}")
+
+
 if __name__ == "__main__":
     app()
