@@ -1,0 +1,52 @@
+# Indo-Gangetic Alluvial Silt Loam (Inceptisol — Punjab / Haryana / UP / Bihar).
+# Copy to configs/soils/alluvial_silt_loam_inceptisol.yaml during Milestone M13.
+extends: ../demo.yaml
+
+soil:
+  grid_resolution: 0.25
+  mean_vwc: 0.25                   # PRIOR: IGP alluvial mid-cycle — calibrate on site
+  std_vwc: 0.04                    # PLACEHOLDER: calibrate
+  corr_length_range: [6.0, 25.0]   # PLACEHOLDER: calibrate
+  covariance: exponential
+  drip_stripe_amplitude: 0.035     # PLACEHOLDER: calibrate
+  dry_patch_count: [1, 2]
+  dry_patch_radius: [1.5, 3.5]
+  dry_patch_depth: 0.07
+  wet_patch_count: [0, 1]
+  wet_patch_radius: [1.5, 3.0]
+  wet_patch_height: 0.05
+  vwc_clip: [0.06, 0.46]
+
+probe:
+  bad_contact_prob: 0.02
+  bad_contact_drop: 0.03
+  hard_soil:
+    hard_below: 0.13
+    width: 0.03
+    fail_prob: 0.20                # PRIOR: benign insertion forces (< 200 N)
+    partial_prob: 0.10
+    partial_drop: 0.03
+
+mapping:
+  dry_threshold: 0.222             # FAO-56 tomato (p=0.40, FC=0.29, WP=0.12)
+
+weather:
+  layer_depth: 0.10
+  infiltration_cv: 0.25
+  infiltration_corr_length: 5.0
+  step_s: 60
+  physical:
+    texture: silt_loam
+    theta_s: 0.46
+    ks_mm_per_h: 22.0
+    psi_s_cm: 60.0
+    b: 5.40
+    field_capacity: 0.29
+    wilting_point: 0.12
+    crust_factor: 0.70
+    et0_mm_per_day: 5.8            # PRIOR: IGP pre-monsoon (winter ~2.0)
+    crop_coefficient: 1.05
+    depletion_fraction: 0.40
+    diurnal: true
+    start_hour: 9.0
+    lateral_diffusivity_m2_per_h: 0.003

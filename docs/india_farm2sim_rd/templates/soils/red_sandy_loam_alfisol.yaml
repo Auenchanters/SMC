@@ -1,0 +1,57 @@
+# Red Sandy Loam (Alfisol — Kolar / Chikkaballapur / Bengaluru Rural / Madanapalle).
+# Copy to configs/soils/red_sandy_loam_alfisol.yaml during Milestone M13.
+# Sources: ICAR-NBSS&LUP, ICAR-CRIDA, UAS GKVK. Dry crusting > 4.5 MPa requires censored kriging.
+extends: ../demo.yaml
+
+soil:
+  grid_resolution: 0.25
+  mean_vwc: 0.195                  # PRIOR: Indian Alfisol mid-cycle — calibrate on site
+  std_vwc: 0.045                   # PLACEHOLDER: calibrate
+  corr_length_range: [4.0, 18.0]   # PLACEHOLDER: calibrate
+  covariance: exponential
+  drip_stripe_amplitude: 0.045     # PLACEHOLDER: calibrate
+  dry_patch_count: [1, 3]
+  dry_patch_radius: [1.2, 3.0]
+  dry_patch_depth: 0.07
+  wet_patch_count: [0, 1]
+  wet_patch_radius: [1.0, 2.5]
+  wet_patch_height: 0.04
+  vwc_clip: [0.04, 0.42]
+
+probe:
+  bad_contact_prob: 0.04
+  bad_contact_drop: 0.04
+  hard_soil:
+    hard_below: 0.14               # PRIOR: dry Alfisol crust > 4.5-5.1 MPa below ~0.14 VWC
+    width: 0.035
+    fail_prob: 0.65
+    partial_prob: 0.25
+    partial_drop: 0.04
+
+mapping:
+  dry_threshold: 0.174             # FAO-56 tomato (p=0.40, FC=0.23, WP=0.09); override per crop
+  censored:
+    threshold: 0.14
+    min_readings: 3
+    sigma_floor: 0.01
+
+weather:
+  layer_depth: 0.10
+  infiltration_cv: 0.35
+  infiltration_corr_length: 4.0
+  step_s: 60
+  physical:
+    texture: sandy_loam
+    theta_s: 0.43                  # PRIOR: NBSS&LUP / CRIDA Alfisol
+    ks_mm_per_h: 30.0              # PRIOR: lower than US Clapp-Hornberger 125 mm/h
+    psi_s_cm: 22.0
+    b: 5.10
+    field_capacity: 0.23           # PRIOR: volumetric (theta_g * rho_b)
+    wilting_point: 0.09
+    crust_factor: 0.35             # PRIOR: unmulched surface seal (0.75 if mulched)
+    et0_mm_per_day: 5.5            # PRIOR: Kolar Apr-May dry season (5.2-6.2)
+    crop_coefficient: 1.10
+    depletion_fraction: 0.40
+    diurnal: true
+    start_hour: 9.0
+    lateral_diffusivity_m2_per_h: 0.004

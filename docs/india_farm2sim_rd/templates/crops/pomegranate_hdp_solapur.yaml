@@ -1,0 +1,66 @@
+# Pomegranate — High-Density Bhagwa (Solapur / Nashik / Koppal — Black Cotton Vertisol).
+# Copy to configs/crops/pomegranate_hdp_solapur.yaml during Milestone M13.
+# Clear alley = 4.50 - 2*1.25 = 2.000 m (EXCELLENT PASS vs V3 0.5958 m); headland >= 3.45 m.
+extends: ../scenarios/rover_v3.yaml
+
+field:
+  length_x: 60.0
+  width_y: 36.0
+  headland: 4.0
+  row_spacing: 4.50                # PRIOR: ICAR-NRCP Solapur moderate HDP (alt intensive 3.60 m)
+  plant_spacing: 2.00
+  canopy_radius_min: 0.85
+  canopy_radius_max: 1.25
+  stem_keepout: 0.25
+  plant_dropout_prob: 0.02
+
+soil:
+  mean_vwc: 0.33
+  std_vwc: 0.055
+  drip_stripe_amplitude: 0.045
+  vwc_clip: [0.12, 0.50]
+
+probe:
+  insertion_time_s: 31.5
+  bad_contact_prob: 0.12
+  bad_contact_drop: 0.08
+  hard_soil:
+    hard_below: 0.24
+    width: 0.04
+    fail_prob: 0.75
+    partial_prob: 0.20
+    partial_drop: 0.06
+
+mapping:
+  dry_threshold: 0.319             # FAO-56 pomegranate p=0.45 on Vertisol (FC 0.40, WP 0.22)
+  censored:
+    threshold: 0.24
+    min_readings: 3
+    sigma_floor: 0.015
+
+weather:
+  layer_depth: 0.10
+  infiltration_cv: 0.40
+  infiltration_corr_length: 5.0
+  step_s: 60
+  physical:
+    texture: clay
+    theta_s: 0.50
+    ks_mm_per_h: 4.0
+    psi_s_cm: 42.0
+    b: 10.8
+    field_capacity: 0.40
+    wilting_point: 0.22
+    crust_factor: 0.65
+    et0_mm_per_day: 7.2            # Solapur semi-arid peak (6.5-8.0)
+    crop_coefficient: 0.95
+    depletion_fraction: 0.45
+    diurnal: true
+    start_hour: 8.5
+    lateral_diffusivity_m2_per_h: 0.002
+    irrigation:
+      - start_s: 300.0
+        duration_s: 3600.0
+        emitter_l_per_h: 4.0
+        emitter_spacing: 0.60
+        strip_half_width: 0.35

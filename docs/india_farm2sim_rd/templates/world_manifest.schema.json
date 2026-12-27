@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Auenchanters/SMC/schemas/world_manifest.v1.json",
+  "title": "farm2sim World Package Manifest (v1)",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "farm_id",
+    "created_utc",
+    "agrisim_version",
+    "georef",
+    "provenance",
+    "v3_audit",
+    "files_sha256"
+  ],
+  "properties": {
+    "schema_version": { "const": "agrisim.world_manifest.v1" },
+    "farm_id": { "type": "string", "pattern": "^[a-z0-9_-]{2,64}$" },
+    "created_utc": { "type": "string", "format": "date-time" },
+    "agrisim_version": { "type": "string" },
+    "crop": { "type": "string" },
+    "soil_order": { "type": "string" },
+    "state_india": { "type": "string" },
+    "georef": {
+      "type": "object",
+      "required": ["epsg", "origin_easting", "origin_northing", "rotation_rad", "gsd_m"],
+      "properties": {
+        "epsg": { "type": "integer", "minimum": 32642, "maximum": 32647 },
+        "origin_easting": { "type": "number" },
+        "origin_northing": { "type": "number" },
+        "rotation_rad": { "type": "number" },
+        "gsd_m": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "required": ["geometry_source", "soil_source", "weather_source", "commercial_safe"],
+      "properties": {
+        "geometry_source": { "type": "string" },
+        "soil_source": { "type": "string" },
+        "weather_source": { "type": "string" },
+        "satellite_sources": { "type": "array", "items": { "type": "string" } },
+        "commercial_safe": { "type": "boolean" }
+      }
+    },
+    "v3_audit": {
+      "type": "object",
+      "required": ["pass_all", "min_clear_lane_m", "min_headland_m", "max_slope_deg", "impassable_lanes"],
+      "properties": {
+        "pass_all": { "type": "boolean" },
+        "min_clear_lane_m": { "type": "number" },
+        "min_headland_m": { "type": "number" },
+        "max_slope_deg": { "type": "number" },
+        "max_step_mm": { "type": "number" },
+        "impassable_lanes": { "type": "array", "items": { "type": "integer" } }
+      }
+    },
+    "files_sha256": {
+      "type": "object",
+      "required": ["world.yaml", "geometry.geojson", "georef.json"],
+      "additionalProperties": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+    }
+  },
+  "additionalProperties": false
+}

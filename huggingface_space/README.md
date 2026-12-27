@@ -20,7 +20,7 @@ irrigation plans and valve schedules.
 - **Simulator (`/`)**: run any of the 9 field scenarios (`demo.yaml`, `rover_v3.yaml`, drip, rain, monsoon, hard soil, Cook Farm) with live 3D replay and irrigation summaries.
 - **Console (`/console`)**: inspect saved runs, 2x2 moisture maps, verdict rules, and download `probes.csv`, `irrigation_plan.csv`, or `valve_schedule.json`.
 
-Source repository and documentation (including the data-sourcing guide):
+Source repository, India real-data R&D dossier (`docs/india_farm2sim_rd/`), and documentation:
 [github.com/Auenchanters/SMC](https://github.com/Auenchanters/SMC)
 
 This Space is deployed from the SMC repository with `scripts/deploy_huggingface_space.py`.

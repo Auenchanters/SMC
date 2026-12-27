@@ -259,13 +259,13 @@ uv run agrisim robot-run --config configs/scenarios/rover_v3.yaml --seed 7 --pol
 
 ## Data sourcing and real-world testing
 
-The simulation, calibration, irrigation, and web stack work end to end; the main remaining gap is real farm data. **[docs/DATA_SOURCING_AND_INGESTION.md](docs/DATA_SOURCING_AND_INGESTION.md)** is the complete engineering guide for wiring real datasets into `agrisim`:
+The simulation, calibration, irrigation, and web stack work end to end; the main remaining gap is real **Indian** farm data and an image-to-world compiler. The complete, self-contained R&D dossier for teammates and coding agents lives in **[docs/india_farm2sim_rd/00_MASTER_RD_BLUEPRINT.md](docs/india_farm2sim_rd/00_MASTER_RD_BLUEPRINT.md)** (quick overview in [docs/DATA_SOURCING_AND_INGESTION.md](docs/DATA_SOURCING_AND_INGESTION.md)):
 
-- **Why AlphaEarth Foundations cannot supply farmland photos for `agrisim`:** AlphaEarth (`GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL`, `gs://alphaearth_foundations`) outputs annual 10 m x 10 m 64-D embeddings, not RGB overhead photos or sub-metre VWC. Our entire `30 x 20 m` plot is only 3 x 2 AlphaEarth pixels. It fits regional site selection and multi-farm clustering, not sub-metre row-crop simulation.
-- **Recommended hybrid data pipeline:**
-  1. *Sub-field soil moisture:* dense public TDR surveys (**Tarrawarra**) for real-grid replay, **Cook Agronomy Farm** (`scripts/calibrate_cookfarm.py`) and **ISMN** for hydrology, and our **Gate S0.4** local tomato-plot campaign (`100–150` handheld probes + `10–20` oven-dry cores) fed straight into `agrisim calibrate`.
-  2. *Site physical priors:* **ISRIC SoilGrids 250m** mapped to our 11 USDA `SOIL_TEXTURES` classes + **Open-Meteo / NASA POWER** for local rain events and FAO-56 ET0.
-  3. *Field geometry:* **Google DeepMind ALU/AMED** (India-first field polygons & crop cycles), **OSM/QGIS**, or **1–5 cm/px UAV orthomosaics** (**OpenAerialMap** / local drone) to extract real `row_spacing`, `canopy_radius`, and plant dropout rates.
+- **Why AlphaEarth Foundations cannot supply farmland photos for `agrisim`:** AlphaEarth (`GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL`, `gs://alphaearth_foundations`) outputs annual 10 m x 10 m 64-D embeddings, not RGB overhead photos or sub-metre VWC. Our entire `30 x 20 m` plot is only 3 x 2 AlphaEarth pixels. It fits India-wide site similarity search and regional stratification, not sub-metre row-crop simulation.
+- **India-only real-data pipeline (no US/Australian target worlds):**
+  1. *India ground validation & regional moisture:* **EcoIrrigate** (Kolkata, CC-BY 4.0) for probe calibration, **ICON / COSMOS-India** (4 of 7 stations in Karnataka) for `water_balance()` validation, **Zenodo Pan-India Daily RZSM 0.05 deg** (CC-BY 4.0), **ISRO NISAR L4 100 m** (Dec 2026, Bhoonidhi) / **NASA NISAR L3 200 m**, and our **Gate S0.4** Karnataka tomato-plot campaign (`120–150` probes + `15–20` oven-dry cores) into `agrisim calibrate`.
+  2. *Indian soil hydraulics & commercial-safe weather:* **ISRIC SoilGrids 250 m v2.0** COGs (`/vsicurl/`) transformed via **Indian Pedotransfer Functions** (Adhikary/Patil/Santra, with gravimetric-to-volumetric conversion) + **NASA POWER / Copernicus ERA5-Land** hourly rainfall and FAO-56 ET0.
+  3. *Image-to-YAML/Python compiler (`farm2sim` / `agrisim digitize`):* converts **Resourcesat-2A LISS-IV (5.8 m)**, **PlanetScope E&R (3 m)**, **DeepMind ALU/AMED** field polygons, and hired DGCA-certified **`1–3 cm/px` UAV orthomosaics + DSM/thermal** into validated `worlds/<farm_id>/` bundles (`world.yaml`, `geometry.geojson`, `covariates.npz`), paired with pure-NumPy Regularized KED, 2-layer Vertisol hydrology, and a 10-crop x 5-soil India profile library (`templates/`).
 
 ---
 
@@ -424,14 +424,15 @@ hardware/rover-v3/  production-intent AgriRover V3 (model.mjs, calc, bom.csv, dr
 tests/              207 pytest tests across all modules
 scripts/            make_media.py, deploy_huggingface_space.py, calibrate_cookfarm.py, soil_timelapse.py, demo_video/, check_licenses.ps1
 ai_agronomist/      local Ollama/Streamlit debrief extension (independent of src/agrisim)
-docs/               DATA_SOURCING_AND_INGESTION.md, CALIBRATION.md, FUTURE_SCOPE.md, PRODUCTION_PLAN.md, LLM_COMPARISON.md, pitch/, img/, media/
+docs/               india_farm2sim_rd/ (India data catalog, farm2sim image-to-YAML/Python spec, 10-crop x 5-soil library, 2026 competitor moat, M13-M20 playbook & templates), DATA_SOURCING_AND_INGESTION.md, CALIBRATION.md, FUTURE_SCOPE.md, PRODUCTION_PLAN.md, LLM_COMPARISON.md, pitch/, img/, media/
 design/             Direction-C UI spec (DESIGN.md) and mockups
 models/ppo_v1/      trained MaskablePPO archive + SHA-256 sidecar + evaluation
 examples/           saved historical mission packages & case studies
 ```
 
 Key documents:
-- [docs/DATA_SOURCING_AND_INGESTION.md](docs/DATA_SOURCING_AND_INGESTION.md): real farm data sources (including AlphaEarth evaluation), `agrisim calibrate` contracts, and teammate build tracks.
+- [docs/india_farm2sim_rd/00_MASTER_RD_BLUEPRINT.md](docs/india_farm2sim_rd/00_MASTER_RD_BLUEPRINT.md): complete India-only real-data catalog, `farm2sim` (`agrisim digitize`) image-to-YAML/Python compiler spec, 10-crop x 5-soil library, 2026 competitive moat teardown, starter templates, and M13–M20 agent execution playbook.
+- [docs/DATA_SOURCING_AND_INGESTION.md](docs/DATA_SOURCING_AND_INGESTION.md): quick-start overview of data sourcing and `agrisim calibrate`.
 - [HANDOVER.md](HANDOVER.md): step-by-step verification checklist, expected numbers, and open items.
 - [docs/PRODUCTION_PLAN.md](docs/PRODUCTION_PLAN.md) and [docs/FUTURE_SCOPE.md](docs/FUTURE_SCOPE.md): production build order and research roadmap.
 - [docs/CALIBRATION.md](docs/CALIBRATION.md): physical soil model and Cook Agronomy Farm validation.
@@ -442,6 +443,6 @@ Key documents:
 
 ## Handover and license
 
-Taking over the repository? Start with [HANDOVER.md](HANDOVER.md) for setup and verification, and [docs/DATA_SOURCING_AND_INGESTION.md](docs/DATA_SOURCING_AND_INGESTION.md) for feeding real farm data into the simulator.
+Taking over the repository? Start with [HANDOVER.md](HANDOVER.md) for setup and verification, and [docs/india_farm2sim_rd/00_MASTER_RD_BLUEPRINT.md](docs/india_farm2sim_rd/00_MASTER_RD_BLUEPRINT.md) for the complete India data-sourcing, `farm2sim` image-to-world compiler, and M13–M20 build dossier.
 
 [MIT](LICENSE) © 2026 Auenchanters

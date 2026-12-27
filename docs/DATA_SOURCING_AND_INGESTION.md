@@ -1,6 +1,8 @@
 # Data sourcing and testing guide for `agrisim`
 
-Our simulator (`src/agrisim/`), benchmark (`agribench`), 3D replay, calibration CLI, irrigation planner, and web app (`huggingface_space/`) are working. What is missing is real farm data. Every soil, crop-row, and probe parameter in `configs/demo.yaml` is still marked `# PLACEHOLDER: calibrate`, except for one wheat-farm hydrology fit (`configs/scenarios/cookfarm_fit.yaml`).
+> **Superseded by the complete India-only R&D dossier:** Start with **[`docs/india_farm2sim_rd/00_MASTER_RD_BLUEPRINT.md`](india_farm2sim_rd/00_MASTER_RD_BLUEPRINT.md)** for the full late-2026 India-focused dataset catalog (NISAR L4 100 m, EcoIrrigate Kolkata, ICON/COSMOS-India Karnataka stations, Indian PTFs, Bhoonidhi STAC, NASA POWER/ERA5-Land, DGCA drone rules), the complete `farm2sim` (`agrisim digitize`) image-to-YAML/Python tool architecture, 10 Indian crop & 5 Indian soil profiles, 2026 Indian + global competitive teardown, starter templates, and Milestones M13–M20 execution playbook. This file is kept as a quick overview.
+
+Our simulator (`src/agrisim/`), benchmark (`agribench`), 3D replay, calibration CLI, irrigation planner, and web app (`huggingface_space/`) are working. What is missing is real Indian farm data. Every soil, crop-row, and probe parameter in `configs/demo.yaml` is still marked `# PLACEHOLDER: calibrate`, except for one wheat-farm hydrology fit (`configs/scenarios/cookfarm_fit.yaml`).
 
 This guide answers three questions so you can pick up the repository and wire real data into the simulator:
 
