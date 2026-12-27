@@ -28,7 +28,7 @@ Claude must never appear as an author, committer or contributor of this reposito
 | `huggingface_space/` | The app (Space `Auenchanters/SMC`, and the laptop): `app.py` (`gr.Server`: pages plus JSON routes), `web/` (the Simulator and Console pages), a trimmed `requirements.txt`, the Space `README.md`. Deploy with `scripts/deploy_huggingface_space.py`, which adds `src/agrisim` and `configs/` |
 | `scripts/` | One-off tools: `calibrate_cookfarm.py`, `soil_timelapse.py`, `make_media.py`, `demo_video/`, the demo and licence-check scripts |
 | `hardware/` | Rover designs in Node.js; `rover-v3/` (production-intent design mirrored in `viewer3d/` and audited in CI), `rover-v2/` (superseded concept), `rover-v1/` (first draft) |
-| `docs/` | `CALIBRATION.md`, `FUTURE_SCOPE.md`, `PRODUCTION_PLAN.md`, `LLM_COMPARISON.md`, `pitch/` (funding pitch and low-cost prototype plan) |
+| `docs/` | `DATA_SOURCING_AND_INGESTION.md`, `CALIBRATION.md`, `FUTURE_SCOPE.md`, `PRODUCTION_PLAN.md`, `LLM_COMPARISON.md`, `pitch/` (funding pitch and low-cost prototype plan) |
 | `examples/` | Saved outputs of past runs. Nothing reads them; do not search or edit them |
 | `runs/`, `mission_packages/` | Outputs of your own runs, gitignored |
 

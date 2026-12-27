@@ -6,6 +6,7 @@
 
 [![CI](https://github.com/Auenchanters/SMC/actions/workflows/ci.yml/badge.svg)](https://github.com/Auenchanters/SMC/actions/workflows/ci.yml)
 [![agribench](https://github.com/Auenchanters/SMC/actions/workflows/benchmark.yml/badge.svg)](https://github.com/Auenchanters/SMC/actions/workflows/benchmark.yml)
+[![Hugging Face Space](https://img.shields.io/badge/Hugging_Face-Live_Demo-FFD21E?logo=huggingface&logoColor=black)](https://huggingface.co/spaces/Auenchanters/SMC)
 [![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Windows native](https://img.shields.io/badge/Windows-native,_no_WSL-0078D4?logo=windows&logoColor=white)](#quickstart)
 [![tests](https://img.shields.io/badge/tests-207_passing-3FB950)](tests/)
@@ -13,7 +14,7 @@
 [![Rerun](https://img.shields.io/badge/Rerun-0.39-6E40C9)](https://rerun.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-agrisim is a pure-Python simulator of a planted tomato field. A small differential-drive rover follows the lanes between plant rows. It stops to push a moisture probe into the soil, and turns a few dozen noisy readings into a **full-field moisture map plus an uncertainty map**. **agribench** pits our probing strategy against re-implemented published methods and a clairvoyant oracle, on fresh fields nobody has seen. The same world is also a **Gymnasium environment** for training a rover to decide *where* to probe.
+agrisim is a pure-Python simulator of a planted tomato field. A small differential-drive rover follows the lanes between plant rows, stops to push a moisture probe into the soil, and turns a few dozen noisy readings into a **full-field moisture map, an uncertainty map, and a per-zone drip irrigation plan**. **agribench** pits our probing strategy against re-implemented published methods and a clairvoyant oracle on fresh fields nobody has seen. The same world is also a **Gymnasium environment** for training a rover to decide *where* to probe, and ships with a live two-page **Simulator & Console web app** on [Hugging Face Spaces](https://huggingface.co/spaces/Auenchanters/SMC).
 
 > **On fresh fields nobody had seen, our strategy `planned_survey` scores 75.2 out of 100** (0 = random probing, 100 = a clairvoyant oracle). That is the highest overall score of the 12 real strategies, ahead of re-implementations of spatial-coverage sampling (Walvoort et al. 2010) at 59.7, MoistureMapper (CASE 2025) at 49.8, DOV (Roberts-Elliott et al. 2025) at 47.8 and greedy mutual information (Krause et al. 2008) at 29.1. Three earlier runs on other fresh fields gave 73.9, 75.8 and 78.5. It finds dry zones significantly better than every baseline on 7 of 8 tasks; on map error it ties the best simple design. There were **zero plant contacts in 15,232 benchmark surveys**. Our own benchmark still rates us "below state of the art", because we do not yet win every metric, and we say so.
 
@@ -39,9 +40,12 @@ agrisim is a pure-Python simulator of a planted tomato field. A small differenti
 - [Future scope](#future-scope)
 - [How it works](#how-it-works)
 - [Architecture](#architecture)
+- [Web app and Hugging Face Space](#web-app-and-hugging-face-space)
 - [3D replay](#3d-replay)
 - [Screenshots](#screenshots)
 - [Quickstart](#quickstart)
+- [Production tools: calibration, irrigation, robot transport and diagnostics](#production-tools-calibration-irrigation-robot-transport-and-diagnostics)
+- [Data sourcing and real-world testing](#data-sourcing-and-real-world-testing)
 - [What a run produces](#what-a-run-produces)
 - [Testing](#testing)
 - [Regenerating the images and video](#regenerating-the-images-and-video)
@@ -316,23 +320,29 @@ The frozen benchmark still uses the bucket, and its results are unchanged.
    - A regression ratchet guards against slipping back.
    - A *truth-swap test* proves no strategy or mapper can see the hidden truth.
 6. **An improvement loop.** Every benchmark run writes `brief.md`, the next agent's task. CI adds it to the job summary.
-7. **Hardware designed from the physics.** In rover v2 ([hardware/rover-v2/](hardware/rover-v2/DESIGN.md)):
-   - The probe sits in an open bay between the axles, the only place where the rover's whole weight resists the push (175 N usable, against a 106 N dry-crust estimate).
-   - A rocker-differential chassis gives 150 mm clearance.
-   - The probe cleans itself, escalating through levels on its own, so no person is needed.
+7. **Hardware designed from the physics.** Production-intent AgriRover V3 ([hardware/rover-v3/](hardware/rover-v3/DESIGN.md), superseding `rover-v2` and `rover-v1`):
+   - A 34.1 kg desert-hardened chassis (`640 × 392 × 672 mm`) with an open mid-bay 280 N ballscrew probe tower (`100 mm` insertion depth) and slotted-yoke rocker-differential suspension.
+   - An autonomous side-sliding PU wiper cartridge with pulsed air knife and 4-bar water wash, plus an automated 45-check audit (3D collisions, structural FoS, thermal, electrical fault coordination, hydraulics) rebuilt in CI, structured `bom.csv`, and pre-manufacturing S0–S3 bench gates ([S0_BENCH_PROTOCOL.md](hardware/rover-v3/S0_BENCH_PROTOCOL.md)).
 8. **Reproducible on any laptop.**
    - Windows-native with no WSL, Docker or compiler.
    - The same config and seed give a byte-identical `metrics.json`.
    - Windows no longer throttles benchmark workers in the background.
 9. **Soil physics checked on real data.** An opt-in physical soil-water model (intake, drainage, drying, drip irrigation) that forecast an unseen season at a real farm better than the simple bucket ([Soil physics](#soil-physics-checked-against-real-data-12-november-2026)).
-10. **A written debrief with a verdict the language model cannot change.** A local model explains a run to a farm manager; fixed rules decide whether the mission succeeded ([AI agronomist debrief](#ai-mission-debrief-local-extension)).
+10. **Production software pipeline (Phases 1, 2, 3, 6 and 7) and web app.**
+    - Real-reading CSV ingest and probe/variogram/hard-soil calibration (`agrisim calibrate`, [calibrate.py](src/agrisim/calibrate.py)).
+    - Per-zone conservative drip irrigation plans (`irrigation_plan.csv`), controller-agnostic valve schedules (`valve_schedule.json`), and asymmetric water regret (`agrisim irrigate`, [irrigation.py](src/agrisim/irrigation.py)), generated automatically on every run.
+    - Framed CRC32 JSONL rover transport with `MockTransport`, `StreamTransport`, and geofence/E-stop/link-loss/30%-SoC `SafetyGuard` (`agrisim robot-run`, [robot.py](src/agrisim/robot.py)).
+    - Offline deterministic and SHA-256 cached debrief service with a 5-rule contradiction validator (`agrisim debrief`, [advisor.py](src/agrisim/advisor.py)) backed by rule-based verdicts ([verdict.py](src/agrisim/verdict.py)) and a WAL SQLite run store ([store.py](src/agrisim/store.py)).
+    - Repository and store integrity checks (`agrisim doctor`, [doctor.py](src/agrisim/doctor.py)).
+    - A two-page Simulator & Console web app (`huggingface_space/`, live on [Hugging Face Spaces](https://huggingface.co/spaces/Auenchanters/SMC)).
 
-**Innovations we can make next** (detail in [docs/FUTURE_SCOPE.md](docs/FUTURE_SCOPE.md)):
+**Innovations we can make next** (detail in [docs/FUTURE_SCOPE.md](docs/FUTURE_SCOPE.md) and [docs/DATA_SOURCING_AND_INGESTION.md](docs/DATA_SOURCING_AND_INGESTION.md)):
 
-- **A per-zone irrigation plan and a water-regret score.** Turn the map into litres per drip zone, which is what a farmer or an irrigation controller like FasalJet acts on.
+- **Real field data ingestion and replay.** Load dense public TDR moisture grids (Tarrawarra), fetch local soil-texture and weather priors (SoilGrids 250m, Open-Meteo), and run our Gate S0.4 local tomato-plot campaign into `agrisim calibrate`.
+- **Zone-level adaptive probing and `agribench v2` water-regret gating.** Per-zone irrigation plans and asymmetric water regret are now computed on every run; next step is targeting zone irrigation regret directly in the planner and gating it in a new benchmark version.
 - **Failed insertions as information: built as an opt-in, not yet in the benchmark.** A probe that fails in hard soil says "drier than X". `mapping.censored` now maps it that way and raises the dry area found from 31% to 47% on the harsh world ([latest simulations](#latest-simulations-12-and-13-november-2026)). It lowers precision, and using it in agribench needs a new benchmark version.
-- **Side reach plus row-aware kriging.** Lane-centre readings cannot tell probe bias apart from the wetter drip line under the rows ([research.md §7.1](research.md)). A reach of 0.30 m would see half of it, against about 2% with the current ±60 mm rail.
-- **Lookahead planning.** It matters more as probes get slower: 29 s for rover v2, about 10 minutes for an onboard lab.
+- **Side reach plus row-aware kriging.** Lane-centre readings cannot tell probe bias apart from the wetter drip line under the rows ([research.md §7.1](research.md)). A reach of 0.30 m would see half of it, against about 2% with the ±60 mm rail concept.
+- **Lookahead planning.** It matters more as probes get slower: 23.9 s average cycle for Rover V3, 29 s for Rover V2, about 10 minutes for an onboard lab.
 
 ## Project scope
 
@@ -342,9 +352,11 @@ The frozen benchmark still uses the bucket, and its results are unchanged.
 | Rover kinematics, lane-only path planning and following, plant-contact checks | Building the physical rover. `rover-v3` ([hardware/rover-v3/](hardware/rover-v3/)) is the production-intent design mirrored in the 3D replay (superseding `rover-v2`/`rover-v1`); none is built yet, pending S0–S3 bench/field gates. |
 | Probe model: noise, bias, failures, hard soil, misreads | Cameras and disease detection (Phase 3) |
 | Kriging map plus uncertainty, scored against the truth | Data from our own field. The soil physics is checked on a public wheat-farm dataset; every tomato number is a placeholder until calibrated. |
-| Probing strategies, the published baselines and a learned policy (Gymnasium + MaskablePPO) | Hosted production fleet telemetry / cloud billing (a Hugging Face Space demo app in `huggingface_space/` and local Streamlit console in `ai_agronomist/` already exist) |
-| agribench: frozen tasks, fresh fields, paired statistics, CI on every push | Crops other than tomato, until someone has their numbers |
-| The 3D replay and the Rerun live view | Irrigation control. The map is the output today; a zone plan is future scope. |
+| Probing strategies, the published baselines and a learned policy (Gymnasium + MaskablePPO) | Hosted multi-farm cloud sync, auth and billing (Phase 5); a single-workspace live demo runs on Hugging Face Spaces (`huggingface_space/`) |
+| Per-zone irrigation plans (`irrigation_plan.csv`), valve schedules (`valve_schedule.json`) and asymmetric water regret | Physical valve-controller hardware actuation (live field controller handoff) |
+| Real-reading calibration CLI (`agrisim calibrate`), Phase-2 rover transport (`agrisim robot-run`), offline advisor (`agrisim debrief`), run store (`store.py`) and diagnostics (`agrisim doctor`) | Crops other than tomato, until calibrated crop profiles exist |
+| agribench: frozen tasks, fresh fields, paired statistics, CI on every push | Real-data benchmark track in `agribench v2` (see [docs/DATA_SOURCING_AND_INGESTION.md](docs/DATA_SOURCING_AND_INGESTION.md)) |
+| Web Simulator & Console (`huggingface_space/`), photoreal 3D replay (AgriRover V3 + botanical plants) and Rerun live view | Multi-robot fleet scheduling |
 
 ## Where we can improve
 
@@ -365,14 +377,14 @@ Our known weaknesses, with evidence. The full list, with severity and fixes, is 
 
 The research plan, with evidence and "done when" criteria for each item, is in **[docs/FUTURE_SCOPE.md](docs/FUTURE_SCOPE.md)**. The software needed to take this from a simulator to a system that surveys a real farm (data store, real-reading ingest, probe calibration, rover link, LLM service, sync, irrigation plan) is ordered in **[docs/PRODUCTION_PLAN.md](docs/PRODUCTION_PLAN.md)**. In short:
 
-1. **Win the remaining gates:** censored readings for hard soil, row-aware mapping, lookahead under a time budget.
-2. **Ground the simulator in real data:** calibrate on the public Cook Agronomy Farm network, then on one drip-irrigated tomato plot of our own, then add a real-data track to agribench.
-3. **Close the loop to the farmer:** a per-zone irrigation plan, a water-regret metric, and an export an irrigation controller can read.
-4. **More realism:** side probe reach co-designed with the rover rail, drifting GNSS error, a space-time map, blocked lanes, irrigation, several depths.
+1. **Win the remaining gates:** censored readings for hard soil, anisotropic/row-aware mapping, lookahead under a time budget.
+2. **Ground the simulator in real data:** ingest dense public soil-moisture grids (Tarrawarra) and site soil/weather priors (SoilGrids 250m, Open-Meteo), run our own drip-irrigated tomato-plot campaign (Gate S0.4) through `agrisim calibrate`, then add a real-data track to `agribench v2`. Full data-sourcing and testing plan: **[docs/DATA_SOURCING_AND_INGESTION.md](docs/DATA_SOURCING_AND_INGESTION.md)**.
+3. **Close the loop to the farmer:** `irrigation_plan.csv`, `valve_schedule.json`, and asymmetric `water_regret` are now built; next steps are zone-level decision probing, `agribench v2` water-regret gating, and partner valve-controller integration.
+4. **More realism:** side probe reach co-designed with the rover, drifting GNSS error, a space-time map, blocked lanes, multi-depth soil layers.
 5. **Learning, optionally:** a per-site policy and a faster environment. A negative result is still a result.
-6. **agribench v2:** a non-myopic oracle, zone metrics, a compute-time gate.
+6. **agribench v2:** a non-myopic oracle, zone water-regret metrics, a real-data track, a compute-time gate.
 7. **A test bench for field robots:** a scenario library, crop profiles, robots as plug-ins, several robots, then Gazebo and ROS 2 (Phase 2).
-8. **Hardware and product:** build and bench-test rover v2, then offer surveys as a service. Then cameras and disease detection (Phase 3).
+8. **Hardware and product:** pass AgriRover V3 pre-manufacturing Gates S0–S3 ([S0_BENCH_PROTOCOL.md](hardware/rover-v3/S0_BENCH_PROTOCOL.md)), build and field-test the rover, then offer surveys as a service. Then cameras and disease detection (Phase 3).
 9. **A research paper** on decision-focused, lane-constrained probing ([research.md §9](research.md)).
 
 ## How it works
@@ -406,18 +418,36 @@ The same config and seed always give a byte-identical `metrics.json`.
 
 Everything is driven by one YAML file ([configs/demo.yaml](configs/demo.yaml)). Every physical number in it is marked `# PLACEHOLDER: calibrate`. Scenarios in [configs/scenarios/](configs/scenarios/) start from it with `extends:` and change only what differs, for example adding a rain shower. The benchmark's frozen worlds are in [benchmarks/v1/worlds/](benchmarks/v1/worlds/).
 
+## Web app and Hugging Face Space
+
+A live two-page web application (`huggingface_space/app.py`, running on `gr.Server` with plain HTML, CSS and JS in `huggingface_space/web/`) is deployed at **[https://huggingface.co/spaces/Auenchanters/SMC](https://huggingface.co/spaces/Auenchanters/SMC)**:
+
+- **Simulator (`/`):** pick any scenario config (`configs/` and `configs/scenarios/`), sampling strategy, probe budget, and optional seed; launch a survey, inspect the interactive 3D replay, read the computed verdict and irrigation summary, and download `probes.csv`, `irrigation_plan.csv`, or `valve_schedule.json`.
+- **Console (`/console`):** browse and filter every run indexed in the WAL SQLite store (`src/agrisim/store.py`), inspect 2x2 moisture maps and probe lists, open any run's 3D replay, and view or update verdict thresholds (`configs/verdict_rules.yaml`, password-protected on public Spaces).
+- Both pages support light and dark themes, a guided first-time tour, and run locally with zero external CDNs:
+
+```powershell
+uv run --with gradio==6.32.0 python huggingface_space/app.py
+```
+
+Open `http://127.0.0.1:7860` (Simulator) and `http://127.0.0.1:7860/console` (Console). To deploy the latest commit to the Hugging Face Space (stages `huggingface_space/`, `src/agrisim/`, `configs/`, and referenced `benchmarks/v1/worlds/`):
+
+```powershell
+uv run --with huggingface_hub python scripts/deploy_huggingface_space.py --dry-run
+uv run --with huggingface_hub python scripts/deploy_huggingface_space.py
+```
+
 ## 3D replay
 
 Add `--view` to any run to replay it in 3D in your browser:
-- The rover, built from the hardware design's dimensions, drives between staked tomato rows, parks, and pushes its probe into the soil. Follow it, watch from a drone circling above it (`D`), or see the whole field (`O`).
+- **AgriRover V3** (built directly from `hardware/rover-v3/model.mjs`, 57 parts including slotted-yoke rocker beams, split solar canopies, 100 mm probe tower, and animated lateral wiper-cartridge slide) drives between staked botanical tomato rows, leaves wheel tracks in the soil, parks, and pushes its probe into the ground. Follow it, watch from a drone circling above it (`D`), or see the whole field (`O`).
+- **Environment and weather** scale with playback speed and stop cleanly when paused (with idle WebGL render skipping): wind and leaf flutter, rain streaks, drip-irrigation indicators, dust/soil particles, and darkening wet soil.
 - **Right now** says in plain words what is happening. Six bars follow the probe cycle, the latest reading shows its value and colour, and a small chart shows the map error after every reading.
 - Every reading lands as a ripple and a coloured flag, and the moisture map fades to its new picture.
-- **The time bar** shows the whole mission: a tick per reading in its colour, rain in blue, and a red line for any plant touched. Point at it to preview a moment; `←` `→` jump between stops.
+- **The time bar** shows the whole mission: a tick per reading in its colour, rain in blue, drip intervals, and a red line for any plant touched. Point at it to preview a moment; `←` `→` jump between stops.
 - **The field from above** shows the route and every reading. Click one to jump there; it is ringed in the 3D view too.
-- Buttons switch the ground colour between the robot's map, the real moisture, the map error and the uncertainty. Short notes appear when rain starts, a probe fails or the rover checks a spot again.
-- It works on a laptop, a tablet and a phone (one panel at a time), by keyboard, and with reduced motion.
-
-It works offline (three.js is bundled) and needs no install beyond `uv sync`.
+- Buttons switch the ground colour between the robot's map, the real moisture, the map error and the uncertainty. Short notes appear when rain starts, drip runs, a probe fails or the rover checks a spot again.
+- Works offline (three.js 0.186.1 is bundled, MIT) with gzip-compressed `scene.json` serving and needs no install beyond `uv sync`.
 
 ```powershell
 uv run agrisim run --config configs/demo.yaml --seed 7 --view
@@ -507,6 +537,35 @@ The model behind the results table ships in [models/ppo_v1/](models/ppo_v1/), so
 
 There is also a ready-made demo: [scripts/demo.ps1](scripts/demo.ps1) (Windows) or [scripts/demo.sh](scripts/demo.sh).
 
+## Production tools: calibration, irrigation, robot transport and diagnostics
+
+Beyond simulation and benchmarking, the CLI ships Production Plan Phases 1, 2, 3, 6 and 7 ([docs/PRODUCTION_PLAN.md](docs/PRODUCTION_PLAN.md)):
+
+```powershell
+# Verify configs, frozen agribench LOCK.json, PPO SHA-256, Rover V3 sync, and SQLite run store
+uv run agrisim doctor
+
+# Phase 1: ingest real handheld/rover probe CSV + paired lab samples -> calibration.json & # MEASURED YAML
+uv run agrisim calibrate --readings field_readings.csv --lab lab_pairs.csv --out runs/calibration
+
+# Phase 6: compute per-zone irrigation_plan.csv, valve_schedule.json, and offline water regret
+uv run agrisim irrigate runs\<run_folder> --segments 2 --root-depth 0.15
+
+# Phase 3: write a verified agronomist debrief offline (--backend none) or via Ollama/OpenAI-compatible endpoint
+uv run agrisim debrief runs\<run_folder> --backend none
+
+# Phase 2: execute a mission through the CRC32 RoverTransport + SafetyGuard mock executor
+uv run agrisim robot-run --config configs/scenarios/rover_v3.yaml --seed 7 --policy planned_survey
+```
+
+## Data sourcing and real-world testing
+
+The simulation and calibration pipeline are working, so the main open gap is real farm data. **[docs/DATA_SOURCING_AND_INGESTION.md](docs/DATA_SOURCING_AND_INGESTION.md)** is the teammate build guide for bringing real data into `agrisim`. In short:
+
+- **Why AlphaEarth Foundations does not replace field data:** AlphaEarth (`GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL`, `gs://alphaearth_foundations`) produces 10 m x 10 m annual 64-D embeddings, not top-down RGB photographs or sub-metre soil VWC. Our entire `30 m x 20 m` plot is only 3 x 2 pixels in AlphaEarth. It is useful for regional site selection and multi-farm clustering, not for feeding crop rows or soil moisture into `agrisim`.
+- **What `agrisim` actually reads:** metric field geometry (`FieldConfig`), volumetric water content grids (`SoilTruth`), soil texture and weather forcing (`WeatherConfig` / `PhysicalSoilConfig`), and real probe + lab CSVs (`agrisim calibrate`).
+- **Recommended hybrid sources:** dense public TDR moisture grids (**Tarrawarra**) and daily weather/soil networks (**Cook Agronomy Farm**, **ISMN**) for testing strategies on real soil patterns; **SoilGrids 250m** + **Open-Meteo / NASA POWER** for site soil texture and rain/ET0 priors; **DeepMind ALU/AMED**, **OSM**, or `1–5 cm/px` drone orthomosaics (**OpenAerialMap** / local UAV) for real field boundaries and row geometry; and our own **Gate S0.4** tomato-plot campaign (100–150 handheld probes + 10–20 oven-dry cores) to calibrate the 1.2 m drip stripes.
+
 ## What a run produces
 
 Each run writes a new folder `runs/<UTC time>_seed<seed>/`, for example `runs/20261013T173847Z_seed7/`. The name has no `:`, so it is valid on Windows, and earlier runs are never overwritten.
@@ -516,11 +575,13 @@ Each run writes a new folder `runs/<UTC time>_seed<seed>/`, for example `runs/20
 | `config.yaml` | The exact configuration used |
 | `metrics.json` | Every metric below, plus the hidden field's correlation length and its dry and wet patches |
 | `truth.npy` / `estimate.npy` / `variance.npy` | Truth, estimate and kriging variance on the 0.5 m output grid (rows = y, columns = x) |
-| `probes.csv` | Every probe: time, position, reading, whether it worked |
+| `probes.csv` | Every probe: time, position, reading, whether it worked, sensor ID |
 | `path.csv` | The rover pose every 0.05 s |
+| `irrigation_plan.csv` | Per-row conservative irrigation volumes (litres), deficits, confidence and zone status |
+| `valve_schedule.json` | Controller-agnostic drip valve schedule JSON (`agrisim.valve_schedule.v1`, run minutes per lateral) |
 | `maps.png` | Truth, estimate, error and variance with fixed colour scales |
 | `recording.rrd` | Rerun recording (only with `--rerun`); reopen it with `uv run rerun <file>` |
-| `scene.json` | Data for the 3D replay (only with `--view`); reopen it with `uv run agrisim view <folder>` |
+| `scene.json` | Data for the 3D replay (with `--view` or `--scene`); reopen it with `uv run agrisim view <folder>` |
 
 `bench` and `eval` write `runs/bench_<time>/` or `runs/eval_<time>/`, with `results.csv` (one row per strategy and seed) and `summary.md` (mean and 95% interval per strategy). `suite` writes `runs/suite_<time>/`, with `report.md`, `report.json`, `rows.csv` and `brief.md`.
 
@@ -553,11 +614,13 @@ Soil moisture is volumetric water content (VWC): cubic metres of water per cubic
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy
+uv run mypy --platform linux
 uv run pytest -q
 .\scripts\check_licenses.ps1
+uv run agrisim doctor
 ```
 
-There are 195 tests. They take about 2 minutes and need no network. They cover:
+There are 207 tests. They take about 2 minutes and need no network. They cover:
 - geometry validation;
 - field determinism;
 - the soil generator's correlation structure, checked against the exponential covariance;
@@ -568,14 +631,19 @@ There are 195 tests. They take about 2 minutes and need no network. They cover:
 - kriging beating the field average;
 - hand-checked dry-cell metrics;
 - byte-identical repeat runs;
-- the Rerun recording;
+- the Rerun recording and Rover V3 3D viewer model sync;
 - serial and parallel bench giving identical results;
 - clean CLI errors for bad configs, policies and benchmark reports;
-- Gymnasium's `check_env`;
+- Gymnasium's `check_env` and PPO archive SHA-256 / zip-slip checks;
 - an end-to-end train-and-eval smoke test;
 - the DOV baseline no longer crawling along one lane (it must drive far and beat random);
 - the physical soil-water model (intake, drainage, drying, drip);
 - censored readings, checked against `scipy.stats.truncnorm`;
+- Phase 1 calibration CSV ingest, deduplication, probe lab fit, hard-soil threshold and variogram fit;
+- Phase 2 CRC32 wire framing, `MockTransport`, `StreamTransport`, `SafetyGuard` (geofence, E-stop, link loss, low battery) and `MissionExecutor`;
+- Phase 3 offline/cached advisor service and 5-rule contradiction checks;
+- Phase 6 per-zone irrigation plans, valve schedules and asymmetric water regret;
+- Phase 7 `agrisim doctor` integrity checks, WAL SQLite `RunStore`, `verdict_rules.yaml`, and Hugging Face Space API routes and security headers;
 - the AI debrief's verdict rules and its check of the model's prose.
 
 For agribench they cover:
@@ -685,58 +753,68 @@ src/agrisim/
   planning.py   boustrophedon full-coverage planner, closed-form lane graph
   control.py    turn-in-place + pure pursuit, reverse along lanes
   safety.py     rectangle-vs-canopy contact test (KD-tree, vectorised)
-  mapping.py    Mapper protocol: GlobalMean, IDW, Kriging (PyKrige)
+  mapping.py    Mapper protocol: GlobalMean, IDW, Kriging (PyKrige, fit-cached, optional censored readings)
   metrics.py    map and run metrics, CRPS, the benchmark's clairvoyant oracle (may read the truth)
+  verdict.py    rule-based mission verdict engine reading configs/verdict_rules.yaml
+  store.py      run store: run folders plus WAL SQLite index (runs.sqlite)
+  calibrate.py  Phase 1: real probe/lab CSV ingest, bias/noise/hard-soil/variogram calibration -> MEASURED YAML
+  irrigation.py Phase 6: per-zone drip irrigation plan, valve_schedule.json, asymmetric water regret
+  robot.py      Phase 2: CRC32 JSONL wire protocol, StreamTransport, MockTransport, SafetyGuard, MissionExecutor
+  advisor.py    Phase 3: offline `none` + SHA-256 cached LLM debrief service & contradiction validator
+  doctor.py     Phase 7: config, LOCK.json, PPO SHA-256, Rover V3 sync, SQLite & disk health checks
   policies.py   our entry planned_survey, fixed, random, greedy variance, recheck, published baselines
   sim.py        run_survey(): drive, probe, map, score
-  env.py        Gymnasium env, MaskablePPO training, learned policy
+  env.py        Gymnasium env, MaskablePPO training, learned policy + SHA-256 archive check
   bench.py      multi-seed benchmark, 95% intervals, Markdown summary, full-speed workers
   suite.py      agribench: frozen tasks, fresh fields, normalised scores, paired tests, gates, brief
   viz.py        Rerun logging
-  view3d.py     3D replay: scene.json and a local web server
-  viewer3d/     the 3D replay page (three.js 0.186.1 bundled, MIT)
-  io.py         Windows-safe run folders and outputs
-  cli.py        agrisim run | bench | suite | gate | train | eval | view
-configs/            demo.yaml (all placeholders, marked "PLACEHOLDER: calibrate") and scenarios/
+  view3d.py     3D replay: scene.json (gzip-served) and a local web server
+  viewer3d/     the 3D replay page (three.js 0.186.1 bundled, MIT; Rover V3 model copy)
+  io.py         Windows-safe run folders and outputs (including irrigation_plan.csv & valve_schedule.json)
+  cli.py        agrisim run | view | bench | suite | gate | train | eval | calibrate | irrigate | robot-run | debrief | doctor | version
+huggingface_space/  live two-page Simulator & Console app (gr.Server + web/ HTML/CSS/JS, deployed to Auenchanters/SMC)
+configs/            demo.yaml (all placeholders, marked "PLACEHOLDER: calibrate"), verdict_rules.yaml, and scenarios/
 benchmarks/         agribench: protocol (README.md), our entry (solution.yaml), frozen v1/ suite
-tests/              pytest suite, one file per module (test_<module>.py)
+tests/              pytest suite (207 tests), one file per module (test_<module>.py)
 scripts/            demo.ps1 / demo.sh, check_licenses.ps1 / .sh, make_media.py, demo_video/,
-                    calibrate_cookfarm.py, soil_timelapse.py
-ai_agronomist/      the AI debrief layer; nothing in src/agrisim imports it
+                    calibrate_cookfarm.py, soil_timelapse.py, deploy_huggingface_space.py
+ai_agronomist/      legacy local Ollama/Streamlit AI debrief layer; nothing in src/agrisim imports it
   write_debrief.py        a run folder -> a written debrief, with a rule-based verdict
   run_mission.py          survey + debrief + one mission package
   control_centre_app.py   local Streamlit page: launch a mission, read the debrief
   demo_pipeline.py        survey + debrief + 3D replay in one go
   setup_models.bat        pulls qwen3.5:4b and builds the smc-* Ollama models
   modelfiles/             one <model name>.Modelfile per smc-* model; unused/ holds older ones
-docs/               CALIBRATION.md, FUTURE_SCOPE.md, PRODUCTION_PLAN.md, LLM_COMPARISON.md,
-                    img/ and media/ (README images and videos)
+design/             UI design specifications (DESIGN.md) and mockups for the Simulator & Console app
+docs/               DATA_SOURCING_AND_INGESTION.md, CALIBRATION.md, FUTURE_SCOPE.md, PRODUCTION_PLAN.md,
+                    LLM_COMPARISON.md, RENDERING_RD.md, RENDERING_MASTER_PLAN.md, WEEK_PLAN.md, img/, media/
   pitch/            PITCH.md, ROADMAP.md, DEMO_GUIDE.md, HARDWARE_INTERFACE.md, prototype_kit_bom.csv
 examples/           saved outputs, kept as they were written; nothing reads them
   case_studies/           two runs with their AI debriefs (labels need redoing, see HANDOVER.md)
   mission_packages/       six mission packages (debrief, metrics, probes)
   debrief_samples/        early debriefs of a good and a bad run
   moisture_seeker_bench/  the first bench of the moisture_seeker strategy
-models/ppo_v1/      trained MaskablePPO policy + its held-out evaluation
-hardware/rover-v3/  production-intent rover design (mirrored in 3D replay & CI): model, calculations, drawings, 3-sheet blueprints, 45-check audit (superseded concepts in rover-v2/ and rover-v1/)
+models/ppo_v1/      trained MaskablePPO policy + SHA-256 sidecar + held-out evaluation
+hardware/rover-v3/  production-intent rover design (mirrored in 3D replay & CI): model, calculations, bom.csv, drawings, 3-sheet blueprints, 45-check audit, S0_BENCH_PROTOCOL.md (superseded concepts in rover-v2/ and rover-v1/)
 runs/, mission_packages/   outputs of your own runs (gitignored)
 ```
 
-The planning documents:
+The planning and data documents:
+- [docs/DATA_SOURCING_AND_INGESTION.md](docs/DATA_SOURCING_AND_INGESTION.md): teammate guide to real farm data sources (including AlphaEarth evaluation), `agrisim calibrate` input contracts, and the next four data-testing build tracks.
 - [context.md](context.md): verified research, licence and platform rules. It is the source of truth.
 - [EXECPLAN.md](EXECPLAN.md): the milestone plan, with every decision, surprise and result.
 - [research.md](research.md): competitors, papers, our flaws, and the work packages.
-- [docs/FUTURE_SCOPE.md](docs/FUTURE_SCOPE.md): what to build next.
-- [docs/CALIBRATION.md](docs/CALIBRATION.md): the soil physics and its check against real data.
+- [docs/FUTURE_SCOPE.md](docs/FUTURE_SCOPE.md): research roadmap.
+- [docs/CALIBRATION.md](docs/CALIBRATION.md): the soil physics and its check against real Cook Farm data.
 - [docs/PRODUCTION_PLAN.md](docs/PRODUCTION_PLAN.md): the software needed to survey a real farm, in order.
-- [hardware/rover-v2/BUILD_BRIEF.md](hardware/rover-v2/BUILD_BRIEF.md): what the software needs from the hardware.
-- [docs/pitch/PITCH.md](docs/pitch/PITCH.md), [docs/pitch/ROADMAP.md](docs/pitch/ROADMAP.md), [docs/pitch/DEMO_GUIDE.md](docs/pitch/DEMO_GUIDE.md), [docs/pitch/HARDWARE_INTERFACE.md](docs/pitch/HARDWARE_INTERFACE.md), [docs/pitch/prototype_kit_bom.csv](docs/pitch/prototype_kit_bom.csv): the funding pitch and the low-cost prototype plan.
+- [hardware/rover-v3/DESIGN.md](hardware/rover-v3/DESIGN.md) and [hardware/rover-v3/S0_BENCH_PROTOCOL.md](hardware/rover-v3/S0_BENCH_PROTOCOL.md): production-intent AgriRover V3 design and mandatory S0–S3 pre-manufacturing gates.
+- [docs/pitch/PITCH.md](docs/pitch/PITCH.md), [docs/pitch/ROADMAP.md](docs/pitch/ROADMAP.md), [docs/pitch/DEMO_GUIDE.md](docs/pitch/DEMO_GUIDE.md), [docs/pitch/HARDWARE_INTERFACE.md](docs/pitch/HARDWARE_INTERFACE.md), [docs/pitch/prototype_kit_bom.csv](docs/pitch/prototype_kit_bom.csv): the funding pitch and Stage 0 bench kit plan.
 - [docs/LLM_COMPARISON.md](docs/LLM_COMPARISON.md): three language models compared on the AI debrief.
-- [CLAUDE.md](CLAUDE.md): rules for the coding agent.
+- [CLAUDE.md](CLAUDE.md): rules for coding agents and repository conventions.
 
 ## Handover
 
-Taking the project over? Start with [HANDOVER.md](HANDOVER.md). It has a step-by-step test plan, the expected results, and the known open items. If you are working on our agribench entry, start from the latest `runs/suite_*/brief.md`.
+Taking the project over? Start with [HANDOVER.md](HANDOVER.md) for the step-by-step test plan, expected numbers, and open items. If you are wiring real farm data into the working simulator, start with [docs/DATA_SOURCING_AND_INGESTION.md](docs/DATA_SOURCING_AND_INGESTION.md). If you are working on our agribench entry, start from the latest `runs/suite_*/brief.md`.
 
 ## License
 

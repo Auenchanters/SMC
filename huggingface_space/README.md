@@ -13,8 +13,12 @@ short_description: Rover soil-moisture survey simulator for a tomato field
 
 # SMC: soil-moisture survey simulator
 
-A small rover drives the lanes of a simulated tomato field without touching the plants, probes
-soil moisture, and rebuilds a moisture map with its uncertainty.
+AgriRover V3 drives the lanes of a simulated tomato field without touching the plants, probes
+soil moisture, rebuilds a moisture map with its uncertainty, and generates per-zone drip
+irrigation plans and valve schedules.
+
+Source repository and documentation (including the data-sourcing guide):
+[github.com/Auenchanters/SMC](https://github.com/Auenchanters/SMC)
 
 This Space is deployed from the SMC repository with `scripts/deploy_huggingface_space.py`.
 Do not edit files here: the next deploy overwrites them.
