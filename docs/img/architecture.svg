@@ -1,94 +1,201 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1036 480" width="1036" height="480" font-family="Segoe UI, Helvetica, Arial, sans-serif">
-  <title>agrisim architecture: world setup, mission loop, scoring</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 634" width="1160" height="634" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif">
+  <title>agrisim architecture: real-data calibration, world setup, autonomous survey loop, sensing, mapping and outputs</title>
   <defs>
-    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0,0 L10,5 L0,10 z" fill="#52514e"/>
+    <marker id="arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M0,1 L9,5 L0,9 z" fill="#4b5563"/>
     </marker>
-    <marker id="t" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0,0 L10,5 L0,10 z" fill="#c23b3a"/>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M0,1 L9,5 L0,9 z" fill="#c23b3a"/>
+    </marker>
+    <marker id="arr-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M0,1 L9,5 L0,9 z" fill="#2d7a4d"/>
     </marker>
     <style>
-      .box { fill: #ffffff; stroke: #c9c8c2; stroke-width: 1.2; }
-      .loop { fill: #eef4fc; stroke: #2a78d6; stroke-width: 1.2; }
-      .truth { fill: #fdf0f0; stroke: #c23b3a; stroke-width: 1.4; stroke-dasharray: 5 3; }
-      .h { font-size: 13px; font-weight: 600; fill: #0b0b0b; }
-      .s { font-size: 11px; fill: #52514e; }
-      .lbl { font-size: 10.5px; fill: #52514e; }
-      .tl { font-size: 10.5px; fill: #c23b3a; }
-      .sec { font-size: 11px; font-weight: 600; fill: #8a8984; letter-spacing: 0.08em; }
-      .e { stroke: #52514e; stroke-width: 1.4; fill: none; marker-end: url(#a); }
-      .te { stroke: #c23b3a; stroke-width: 1.4; fill: none; stroke-dasharray: 5 3; marker-end: url(#t); }
+      .bg { fill: #ffffff; stroke: #dcdad3; stroke-width: 1.5; }
+      .box { fill: #ffffff; stroke: #cbd2d9; stroke-width: 1.4; }
+      .loop { fill: #eef5fd; stroke: #2a78d6; stroke-width: 1.5; }
+      .cal { fill: #eef8f2; stroke: #2d7a4d; stroke-width: 1.4; }
+      .truth { fill: #fdf2f2; stroke: #c23b3a; stroke-width: 1.5; stroke-dasharray: 6 3; }
+      .out { fill: #f8f9fa; stroke: #b8c2cc; stroke-width: 1.4; }
+      .sec { font-size: 11px; font-weight: 700; fill: #6b7280; letter-spacing: 0.08em; }
+      .h { font-size: 13.5px; font-weight: 700; fill: #111827; }
+      .s { font-size: 11px; fill: #4b5563; }
+      .lbl { font-size: 10.5px; font-weight: 600; fill: #4b5563; }
+      .tl { font-size: 10.5px; font-weight: 600; fill: #c23b3a; }
+      .gl { font-size: 10.5px; font-weight: 600; fill: #2d7a4d; }
+      .e { stroke: #4b5563; stroke-width: 1.6; fill: none; marker-end: url(#arr); }
+      .en { stroke: #4b5563; stroke-width: 1.6; fill: none; }
+      .ge { stroke: #2d7a4d; stroke-width: 1.5; fill: none; stroke-dasharray: 5 3; marker-end: url(#arr-green); }
+      .te { stroke: #c23b3a; stroke-width: 1.6; fill: none; stroke-dasharray: 6 3; marker-end: url(#arr-red); }
+      .halo { stroke: #ffffff; stroke-width: 5.5; fill: none; }
     </style>
   </defs>
-  <rect width="900" height="480" fill="#fcfcfb"/>
 
-  <text class="sec" x="30" y="22">WORLD SETUP (per seed)</text>
-  <text class="sec" x="30" y="142">MISSION LOOP</text>
-  <text class="sec" x="284" y="262">SENSE, MAP, SCORE</text>
+  <!-- Full-bleed rounded canvas (safe on both GitHub light and dark themes) -->
+  <rect class="bg" x="1" y="1" width="1158" height="632" rx="14"/>
 
-    <!-- Boxes -->
-  <rect class="box" x="30" y="32" width="214" height="54" rx="8"/>
-  <text class="h" x="137" y="55" text-anchor="middle">Config YAML + seed</text>
-  <text class="s" x="137" y="73" text-anchor="middle">config.py · configs/demo.yaml</text>
-  <rect class="box" x="284" y="32" width="214" height="54" rx="8"/>
-  <text class="h" x="391" y="55" text-anchor="middle">Field layout</text>
-  <text class="s" x="391" y="73" text-anchor="middle">rows, plants, lanes · field.py</text>
-  <rect class="truth" x="538" y="32" width="214" height="54" rx="8"/>
-  <text class="h" x="645" y="55" text-anchor="middle">Soil-moisture truth</text>
-  <text class="s" x="645" y="73" text-anchor="middle">hidden FFT field · soil.py</text>
-  <rect class="loop" x="30" y="152" width="214" height="54" rx="8"/>
-  <text class="h" x="137" y="175" text-anchor="middle">Probing policy</text>
-  <text class="s" x="137" y="193" text-anchor="middle">fixed · random · greedy · PPO</text>
-  <rect class="loop" x="284" y="152" width="214" height="54" rx="8"/>
-  <text class="h" x="391" y="175" text-anchor="middle">Lane planner + graph</text>
-  <text class="s" x="391" y="193" text-anchor="middle">lanes and headlands only</text>
-  <rect class="loop" x="538" y="152" width="214" height="54" rx="8"/>
-  <text class="h" x="645" y="175" text-anchor="middle">Path follower</text>
-  <text class="s" x="645" y="193" text-anchor="middle">pure pursuit · control.py, rover.py</text>
-  <rect class="box" x="792" y="152" width="214" height="54" rx="8"/>
-  <text class="h" x="899" y="175" text-anchor="middle">Plant-contact check</text>
-  <text class="s" x="899" y="193" text-anchor="middle">footprint vs canopies · safety.py</text>
-  <rect class="loop" x="284" y="272" width="214" height="54" rx="8"/>
-  <text class="h" x="391" y="295" text-anchor="middle">Mapper: kriging</text>
-  <text class="s" x="391" y="313" text-anchor="middle">mean + variance · mapping.py</text>
-  <rect class="loop" x="538" y="272" width="214" height="54" rx="8"/>
-  <text class="h" x="645" y="295" text-anchor="middle">Moisture probe</text>
-  <text class="s" x="645" y="313" text-anchor="middle">noise, bias, failures · sensor.py</text>
-  <rect class="box" x="792" y="272" width="214" height="54" rx="8"/>
-  <text class="h" x="899" y="295" text-anchor="middle">Metrics vs truth</text>
-  <text class="s" x="899" y="313" text-anchor="middle">RMSE, dry F1 · metrics.py</text>
-  <rect class="box" x="538" y="392" width="468" height="62" rx="8"/>
-  <text class="h" x="772" y="415" text-anchor="middle">Outputs</text>
-  <text class="s" x="772" y="433" text-anchor="middle">runs/&lt;time&gt;_seed&lt;n&gt;/ (metrics.json, maps, CSVs) · io.py</text>
-  <text class="s" x="772" y="448" text-anchor="middle">Rerun viewer · viz.py   |   bench / eval tables · bench.py</text>
+  <!-- Section Headers -->
+  <text class="sec" x="36" y="34">1. WORLD SETUP &amp; REAL-DATA CALIBRATION</text>
+  <text class="sec" x="36" y="146">2. AUTONOMOUS SURVEY LOOP (PER PROBE STOP)</text>
+  <text class="sec" x="319" y="274">3. SENSING, MAPPING &amp; SCORING</text>
+  <text class="sec" x="36" y="416">4. OUTPUTS, IRRIGATION PLANS &amp; INTERFACES</text>
 
-  <!-- Edges -->
-  <path class="e" d="M244,59 H280"/>
-  <path class="e" d="M498,59 H534"/>
-  <path class="e" d="M391,86 V148"/>
-  <path class="e" d="M244,179 H280"/>
-  <text class="lbl" x="264" y="171" text-anchor="middle">site</text>
-  <path class="e" d="M498,179 H534"/>
-  <text class="lbl" x="518" y="171" text-anchor="middle">path</text>
-  <path class="e" d="M752,179 H788"/>
-  <path class="e" d="M605,206 V268"/>
-  <text class="lbl" x="611" y="242">at each stop</text>
-  <path class="e" d="M538,299 H502"/>
-  <text class="lbl" x="518" y="291" text-anchor="middle">reading</text>
-  <path class="e" d="M284,299 H137 V210"/>
-  <text class="lbl" x="145" y="242">estimate + variance</text>
-  <path class="e" d="M899,206 V268"/>
-  <text class="lbl" x="905" y="242">contacts</text>
-  <path class="e" d="M391,326 V360 H859 V330"/>
-  <text class="lbl" x="399" y="374">final map</text>
-  <path class="e" d="M939,326 V388"/>
-  <path class="te" d="M752,72 H772 V254 H695 V268"/>
-  <path class="te" d="M772,254 V311 H788"/>
-  <text class="tl" x="777" y="107">truth</text>
+  <!-- ROW 1: WORLD SETUP (y = 46..110, height 64) -->
+  <!-- Col 1: x=36..275 (cx=155.5) -->
+  <rect class="cal" x="36" y="46" width="239" height="64" rx="9"/>
+  <text class="h" x="155.5" y="69" text-anchor="middle">Real-data calibration</text>
+  <text class="s" x="155.5" y="86" text-anchor="middle">calibrate.py · agrisim calibrate</text>
+  <text class="s" x="155.5" y="101" text-anchor="middle">probe + lab CSVs → MEASURED YAML</text>
 
-  <line x1="30" y1="420" x2="60" y2="420" stroke="#c23b3a" stroke-width="1.4" stroke-dasharray="5 3"/>
-  <text class="lbl" x="68" y="424">ground truth: read only by the probe,</text>
-  <text class="lbl" x="68" y="438">metrics and the RL training reward (env.py)</text>
-  <rect class="loop" x="30" y="452" width="30" height="14" rx="3"/>
-  <text class="lbl" x="68" y="463">repeats until the probe budget is spent</text>
+  <!-- Col 2: x=319..558 (cx=438.5) -->
+  <rect class="box" x="319" y="46" width="239" height="64" rx="9"/>
+  <text class="h" x="438.5" y="69" text-anchor="middle">Config YAML + seed</text>
+  <text class="s" x="438.5" y="86" text-anchor="middle">config.py · configs/demo.yaml</text>
+  <text class="s" x="438.5" y="101" text-anchor="middle">scenarios/*.yaml · geometry guard</text>
+
+  <!-- Col 3: x=602..841 (cx=721.5) -->
+  <rect class="box" x="602" y="46" width="239" height="64" rx="9"/>
+  <text class="h" x="721.5" y="69" text-anchor="middle">Field layout</text>
+  <text class="s" x="721.5" y="86" text-anchor="middle">field.py · tomato rows &amp; canopies</text>
+  <text class="s" x="721.5" y="101" text-anchor="middle">lanes, headlands, candidate sites</text>
+
+  <!-- Col 4: x=885..1124 (cx=1004.5) -->
+  <rect class="truth" x="885" y="46" width="239" height="64" rx="9"/>
+  <text class="h" x="1004.5" y="69" text-anchor="middle">Hidden soil truth + physics</text>
+  <text class="s" x="1004.5" y="86" text-anchor="middle">soil.py, weather.py · FFT VWC grid</text>
+  <text class="s" x="1004.5" y="101" text-anchor="middle">Green-Ampt rain, FAO-56 ET, drip</text>
+
+  <!-- ROW 2: AUTONOMOUS SURVEY LOOP (y = 158..222, height 64) -->
+  <!-- Col 1 -->
+  <rect class="loop" x="36" y="158" width="239" height="64" rx="9"/>
+  <text class="h" x="155.5" y="181" text-anchor="middle">Probing policy</text>
+  <text class="s" x="155.5" y="198" text-anchor="middle">policies.py · planned_survey</text>
+  <text class="s" x="155.5" y="213" text-anchor="middle">baselines · MaskablePPO (env.py)</text>
+
+  <!-- Col 2 -->
+  <rect class="loop" x="319" y="158" width="239" height="64" rx="9"/>
+  <text class="h" x="438.5" y="181" text-anchor="middle">Lane planner &amp; graph</text>
+  <text class="s" x="438.5" y="198" text-anchor="middle">planning.py · lanes &amp; headlands only</text>
+  <text class="s" x="438.5" y="213" text-anchor="middle">k-means + 2-opt · deadline-aware</text>
+
+  <!-- Col 3 -->
+  <rect class="loop" x="602" y="158" width="239" height="64" rx="9"/>
+  <text class="h" x="721.5" y="181" text-anchor="middle">Path follower &amp; Rover V3</text>
+  <text class="s" x="721.5" y="198" text-anchor="middle">control.py, rover.py, robot.py</text>
+  <text class="s" x="721.5" y="213" text-anchor="middle">pure pursuit · reverse · CRC32 link</text>
+
+  <!-- Col 4 -->
+  <rect class="box" x="885" y="158" width="239" height="64" rx="9"/>
+  <text class="h" x="1004.5" y="181" text-anchor="middle">Plant-contact safety check</text>
+  <text class="s" x="1004.5" y="198" text-anchor="middle">safety.py · KD-tree footprint check</text>
+  <text class="s" x="1004.5" y="213" text-anchor="middle">every pose · hard gate: 0 contacts</text>
+
+  <!-- ROW 3: SENSING, MAPPING & SCORING (y = 286..350, height 64) -->
+  <!-- Col 2 -->
+  <rect class="loop" x="319" y="286" width="239" height="64" rx="9"/>
+  <text class="h" x="438.5" y="309" text-anchor="middle">Ordinary kriging mapper</text>
+  <text class="s" x="438.5" y="326" text-anchor="middle">mapping.py · mean + variance grid</text>
+  <text class="s" x="438.5" y="341" text-anchor="middle">PyKrige · optional censored fails</text>
+
+  <!-- Col 3 -->
+  <rect class="loop" x="602" y="286" width="239" height="64" rx="9"/>
+  <text class="h" x="721.5" y="309" text-anchor="middle">Moisture probe model</text>
+  <text class="s" x="721.5" y="326" text-anchor="middle">sensor.py · disc footprint mean</text>
+  <text class="s" x="721.5" y="341" text-anchor="middle">bias, noise, hard-soil &amp; misreads</text>
+
+  <!-- Col 4 -->
+  <rect class="box" x="885" y="286" width="239" height="64" rx="9"/>
+  <text class="h" x="1004.5" y="309" text-anchor="middle">Metrics &amp; verdict rules</text>
+  <text class="s" x="1004.5" y="326" text-anchor="middle">metrics.py, verdict.py · RMSE, CRPS</text>
+  <text class="s" x="1004.5" y="341" text-anchor="middle">dry F1 · configs/verdict_rules.yaml</text>
+
+  <!-- ROW 4: OUTPUTS & INTERFACES (y = 464..546, height 82) -->
+  <!-- Col 1 -->
+  <rect class="out" x="36" y="464" width="239" height="82" rx="9"/>
+  <text class="h" x="155.5" y="488" text-anchor="middle">Run store &amp; exports</text>
+  <text class="s" x="155.5" y="506" text-anchor="middle">io.py, store.py (WAL SQLite)</text>
+  <text class="s" x="155.5" y="522" text-anchor="middle">metrics.json, probes.csv, .npy</text>
+  <text class="s" x="155.5" y="537" text-anchor="middle">maps.png · deterministic runs</text>
+
+  <!-- Col 2 -->
+  <rect class="out" x="319" y="464" width="239" height="82" rx="9"/>
+  <text class="h" x="438.5" y="488" text-anchor="middle">Per-zone irrigation plan</text>
+  <text class="s" x="438.5" y="506" text-anchor="middle">irrigation.py · agrisim irrigate</text>
+  <text class="s" x="438.5" y="522" text-anchor="middle">irrigation_plan.csv (L/zone)</text>
+  <text class="s" x="438.5" y="537" text-anchor="middle">valve_schedule.json · water regret</text>
+
+  <!-- Col 3 -->
+  <rect class="out" x="602" y="464" width="239" height="82" rx="9"/>
+  <text class="h" x="721.5" y="488" text-anchor="middle">3D replay &amp; HF Space app</text>
+  <text class="s" x="721.5" y="506" text-anchor="middle">view3d.py · huggingface_space/</text>
+  <text class="s" x="721.5" y="522" text-anchor="middle">AgriRover V3 Three.js + Rerun</text>
+  <text class="s" x="721.5" y="537" text-anchor="middle">Simulator &amp; Console web pages</text>
+
+  <!-- Col 4 -->
+  <rect class="out" x="885" y="464" width="239" height="82" rx="9"/>
+  <text class="h" x="1004.5" y="488" text-anchor="middle">Benchmark, debrief &amp; ops</text>
+  <text class="s" x="1004.5" y="506" text-anchor="middle">suite.py, advisor.py, doctor.py</text>
+  <text class="s" x="1004.5" y="522" text-anchor="middle">agribench (12 baselines + oracle)</text>
+  <text class="s" x="1004.5" y="537" text-anchor="middle">verified debrief · agrisim doctor</text>
+
+  <!-- EDGES: ROW 1 -->
+  <path class="ge" d="M275,78 H315"/>
+  <text class="gl" x="295" y="69" text-anchor="middle">YAML</text>
+  <path class="e" d="M558,78 H598"/>
+  <path class="e" d="M841,78 H881"/>
+
+  <!-- Field layout -> Lane planner -->
+  <path class="en" d="M721.5,110 V128 H438.5"/>
+  <path class="e" d="M438.5,128 V154"/>
+
+  <!-- EDGES: ROW 2 -->
+  <path class="e" d="M275,190 H315"/>
+  <text class="lbl" x="295" y="182" text-anchor="middle">site</text>
+  <path class="e" d="M558,190 H598"/>
+  <text class="lbl" x="578" y="182" text-anchor="middle">path</text>
+  <path class="e" d="M841,190 H881"/>
+
+  <!-- EDGES: ROW 2 -> ROW 3 -->
+  <path class="e" d="M721.5,222 V282"/>
+  <text class="lbl" x="730" y="256">at each stop</text>
+  <path class="e" d="M1004.5,222 V282"/>
+  <text class="lbl" x="1013" y="256">contacts</text>
+
+  <!-- EDGES: ROW 3 -->
+  <path class="e" d="M602,318 H562"/>
+  <text class="lbl" x="580" y="309" text-anchor="middle">read</text>
+
+  <!-- Loop feedback: Mapper -> Probing policy -->
+  <path class="e" d="M319,318 H155.5 V226"/>
+  <text class="lbl" x="165" y="310">estimate + variance</text>
+
+  <!-- Final map: Mapper -> Metrics -->
+  <path class="e" d="M438.5,350 V378 H950 V354"/>
+  <text class="lbl" x="694" y="371" text-anchor="middle">final moisture map + uncertainty</text>
+
+  <!-- TRUTH ISOLATION EDGES (red dashed, white halo where crossing Row 2 connector) -->
+  <path class="halo" d="M885,96 H863 V262"/>
+  <path class="te" d="M885,96 H863 V304 H845"/>
+  <path class="te" d="M863,304 H881"/>
+  <text class="tl" x="857" y="144" text-anchor="end">truth</text>
+
+  <!-- OUTPUT BUS: Metrics -> all 4 output cards (sits cleanly below Section 4 header) -->
+  <path class="en" d="M1004.5,350 V434"/>
+  <path class="en" d="M155.5,434 H1004.5"/>
+  <path class="e" d="M155.5,434 V460"/>
+  <path class="e" d="M438.5,434 V460"/>
+  <path class="e" d="M721.5,434 V460"/>
+  <path class="e" d="M1004.5,434 V460"/>
+
+  <!-- LEGEND FOOTER (y = 572..612) -->
+  <line x1="36" y1="572" x2="1124" y2="572" stroke="#e5e7eb" stroke-width="1"/>
+
+  <line x1="36" y1="600" x2="68" y2="600" stroke="#c23b3a" stroke-width="1.8" stroke-dasharray="6 3"/>
+  <text class="s" x="78" y="604">Hidden ground truth (read only by probe, metrics &amp; env.py reward)</text>
+
+  <rect class="loop" x="470" y="592" width="26" height="15" rx="3"/>
+  <text class="s" x="506" y="604">Survey loop (repeats until budget or deadline)</text>
+
+  <rect class="cal" x="802" y="592" width="26" height="15" rx="3"/>
+  <text class="s" x="838" y="604">Optional real-field CSV calibration</text>
 </svg>
