@@ -49,6 +49,7 @@ opens a Rerun viewer showing the field, plants, lanes, the moving rover, probe p
 - [x] Demo pipeline and AI debrief repaired, next steps P1 to P4 (2026-11-08). Three bugs that broke the packaged demo (a viewer command that could not work, an app that could not find the run folder, a blocking `--view` in `ai_agronomist/demo_pipeline.py`), the AI debrief rewritten so the verdict and every number come from `metrics.json` with the prose checked against it, the `moisture_seeker` strategy and the censored-failed-probe mapping measured on the published protocol, and both new dependencies pinned. Gates after the work: `ruff check .` clean, `ruff format --check .` clean (95 files), mypy clean (24 source files: `src/agrisim`, the two scripts and `ai_agronomist/control_centre_app.py`), `pytest -q` 148 passed in 129 s, `check_licenses.ps1` exit 0, `uv lock --check` clean (97 packages). Verified outside the tests: one full `ai_agronomist/run_mission.py` mission (exit 0, package with `scene.json`, `agrisim view` on the package answers 200 for the page and for `/run/scene.json`), the Streamlit app serves and renders, and the previously contradictory report regenerated as PARTIAL with no invented contact count. See Surprises and Decision Log.
 - [x] Low-cost rover prototype, software (2026-12-29): `hardware/rover-v2-lite/` holds the design (about ₹15,700 in parts), the gated build plan, MicroPython firmware and a laptop survey tool that drives the simulator's own route. Tested with a pretend rover in `tests/rover_lite/`; never run on an ESP32 or real motors.
 - [x] Low-cost rover 3D model (2026-12-29): `hardware/rover-v2-lite/model/`, to scale, with worn paint and mud in GLSL, and an automatic clash, weight and balance check.
+- [x] Mini rover design and 3D model (2026-12-29): `hardware/rover-mini/`, 158 mm wide for 200 mm crop gaps, about 7.6 kg, with corkscrew anchors for dry soil and an automatic clash, size, weight and tipping check in CI. No firmware or hardware.
 - [ ] Low-cost rover prototype, hardware: gate G0 (bucket test) first, then `hardware/rover-v2-lite/BUILD_PLAN.md`.
 
 ## Surprises & Discoveries
@@ -152,6 +153,7 @@ opens a Rerun viewer showing the field, plants, lanes, the moving rover, probe p
 - Low-cost rover (2026-12-29): when the push lifts the rover off the ground, the depth sensor keeps counting, so it looks like the probe going in. The firmware stops on motor current alone.
 - Low-cost rover (2026-12-29): a snapped depth string reads the same as a parked probe (0 mm). Parked now needs the string and a separate top switch to agree.
 - Low-cost rover 3D model (2026-12-29): a balance-bar pin slides much further when the bar is above the rocker pivots, because the beam's slot swings fore and aft as it tilts. At pivot height the slide is 4.5 mm; 145 mm above it, 34 mm. `hardware/rover-v3/model.mjs` (`differentialState`) counts only the arc (4.09 mm) with its bar 110 mm above the pivots, which this formula puts at about 34 mm against a slot of 8 mm. Someone who knows V3 should check it.
+- Mini rover (2026-12-29): with a pivoting front axle the body starts to tip sideways at 18°, not at the 27° its wheel track suggests, because until the axle reaches its stops the front wheels do not resist the roll.
 
 ## Decision Log
 
@@ -314,6 +316,7 @@ opens a Rerun viewer showing the field, plants, lanes, the moving rover, probe p
 - Decision (2026-12-29): `MissionExecutor.drive` carries out a survey on any `SurveyTransport` and returns a `SurveyOutcome`; `run` calls it and then scores against the simulated field, so it stays limited to `MockTransport`. Reason: a real rover has no known truth. The low-cost rover plugs in through `hardware/rover-v2-lite/laptop/transport.py`.
 - Decision (2026-12-29): the low-cost rover keeps its own message format between laptop and ESP32 instead of `StreamTransport`'s frames, because it needs a 100 ms keep-alive, resends and log copying over UDP. The seam is the transport interface, not the bytes.
 - Open (2026-12-29): the low-cost design needs GPL-3.0 firmware on the hoverboard motor boards. No GPL code is in this repository, but rule 3 in HANDOVER.md says the team must agree first. Not decided.
+- Mini rover (2026-12-29): weight plus two corkscrew anchors, instead of weight alone (needs about 13.5 kg, too tall and heavy for a 160 mm body) or hammering the probe in (disturbs the soil measured). If the anchors slip, the rover reports hard soil and saves no reading.
 
 ## Outcomes & Retrospective
 
@@ -357,6 +360,7 @@ opens a Rerun viewer showing the field, plants, lanes, the moving rover, probe p
 - M10 phase 2 (2026-10-15): frame times on the team lead's laptop (RTX 3050 Laptop GPU, 1600x900, `node scripts/demo_video/record.mjs perf`): Low 7.6 ms median (10.4 ms 95th percentile), Medium 11.5 (18.1), High 11.3 (14.5); budget 16.7 ms. Integrated GPUs are not measured yet; Auto drops to Low there if needed.
 - 3D replay (2026-10-14): 70 tests pass; ruff, mypy strict and the licence gate pass. The demo video (3 min 9 s) now includes the 3D replay and the new Rerun layout.
 - Pre-handover review (2026-10-14): 66 tests pass; ruff, ruff format, mypy strict and the licence gate pass; the hardware audits pass. Seed 7 still gives RMSE 0.0299, 59/60 probes, 465.7 m, 0 contacts, and the PPO run still gives RMSE 0.0348, 783.6 m. HANDOVER.md now opens with a section for a coding agent taking over.
+- Mini rover (2026-12-29): the model passes its check in 35 poses. The anchors must hold 47 N in dry soil, which is an untested assumption; the pull test in `hardware/rover-mini/DESIGN.md` section 7 comes before any purchase.
 
 ## Context and Orientation
 
