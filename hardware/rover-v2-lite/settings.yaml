@@ -1,5 +1,5 @@
 # Settings for the low-cost four-wheel prototype (hardware/rover-v2-lite/DESIGN.md).
-# Not a simulator scenario. tools/export_settings.py copies this to the rover as settings.json.
+# Not a simulator scenario, so not in configs/. tools/export_settings.py copies this to the rover.
 # Every number here must be measured on the real rover before it is trusted.
 
 # Probe cycle. Travel is measured downward from the parked position.
@@ -47,6 +47,7 @@ max_goto_m: 60.0
 link_timeout_ms: 500
 board_timeout_ms: 500
 min_volts: 34.5            # the motor firmware switches itself off near 33.7 V
+full_volts: 38.0           # PLACEHOLDER: calibrate, rested and fully charged
 
 # Sensors
 reel_mm_per_turn: 60.0     # PLACEHOLDER: calibrate, string per reel turn; negative if it counts down

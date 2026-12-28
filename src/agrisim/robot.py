@@ -19,7 +19,7 @@ from agrisim.control import PurePursuit, drive_segment
 from agrisim.field import FieldLayout, ProbeSite
 from agrisim.mapping import GridSpec
 from agrisim.metrics import map_metrics, run_metrics, truth_on_grid
-from agrisim.planning import LaneGraph, LanePlanner, Waypoint
+from agrisim.planning import LaneGraph, LanePlanner, Plan, Waypoint
 from agrisim.policies import FIXED, Context, make_policy
 from agrisim.rover import RoverState
 from agrisim.safety import PlantContact, path_contacts
@@ -142,6 +142,13 @@ class RoverTransport(Protocol):
     def send(self, cmd: RobotCommand) -> RobotAck: ...
 
     def close(self) -> None: ...
+
+
+class SurveyTransport(RoverTransport, Protocol):
+    """What `MissionExecutor.drive` needs: a rover, the field it is in, and random draws."""
+
+    layout: FieldLayout
+    r_pol: np.random.Generator
 
 
 class StreamTransport:
@@ -340,9 +347,22 @@ class MockTransport:
         self.stopped = True
 
 
+MissionStatus = Literal["COMPLETED", "ABORTED_SAFETY", "ABORTED_LINK_LOSS", "RETURNED_LOW_BATTERY"]
+
+
+@dataclass(frozen=True)
+class SurveyOutcome:
+    """How a mission went, for any rover. A real field has no known truth to score against."""
+
+    status: MissionStatus
+    reason: str
+    telemetry: Telemetry
+    readings: tuple[ProbeReading, ...]
+
+
 @dataclass(frozen=True)
 class RobotMissionReport:
-    status: Literal["COMPLETED", "ABORTED_SAFETY", "ABORTED_LINK_LOSS", "RETURNED_LOW_BATTERY"]
+    status: MissionStatus
     reason: str
     commands_sent: int
     final_telemetry: Telemetry
@@ -355,7 +375,7 @@ class MissionExecutor:
     def __init__(
         self,
         cfg: SimConfig,
-        transport: MockTransport,
+        transport: SurveyTransport,
         *,
         safety: SafetyConfig | None = None,
     ) -> None:
@@ -374,22 +394,22 @@ class MissionExecutor:
         except TransportError:
             self.transport.close()
 
-    def run(
+    def drive(
         self,
         policy: str = "planned_survey",
         *,
         budget: int | None = None,
         deadline: float = math.inf,
-    ) -> RobotMissionReport:
+        plan: Plan | None = None,
+    ) -> SurveyOutcome:
+        """Carry out a survey on any rover, following `plan` if given, else choosing by `policy`."""
         n_budget = self.cfg.survey.probe_budget if budget is None else budget
         tel = self.transport.connect()
         layout = self.transport.layout
         graph = LaneGraph.from_layout(layout)
         readings: list[ProbeReading] = []
         probed: list[tuple[float, float]] = []
-        status: Literal[
-            "COMPLETED", "ABORTED_SAFETY", "ABORTED_LINK_LOSS", "RETURNED_LOW_BATTERY"
-        ] = "COMPLETED"
+        status: MissionStatus = "COMPLETED"
         reason = "all planned probes completed"
 
         def execute_waypoints(wps: list[Waypoint]) -> bool:
@@ -437,8 +457,9 @@ class MissionExecutor:
             return True
 
         try:
-            if policy in (FIXED, "full_coverage"):
+            if plan is None and policy in (FIXED, "full_coverage"):
                 plan = LanePlanner.plan_full_coverage(layout, self.cfg, budget=n_budget)
+            if plan is not None:
                 execute_waypoints(list(plan.waypoints))
             else:
                 pol = make_policy(policy, self.cfg, self.transport.r_pol)
@@ -477,13 +498,28 @@ class MissionExecutor:
                 self.transport.send(RobotCommand(seq=self._next_seq(), kind="STOP"))
         finally:
             self.transport.close()
+        return SurveyOutcome(status, reason, tel, tuple(readings))
 
+    def run(
+        self,
+        policy: str = "planned_survey",
+        *,
+        budget: int | None = None,
+        deadline: float = math.inf,
+    ) -> RobotMissionReport:
+        """`drive` on the simulated rover, then score the map against the simulated field."""
+        sim = self.transport
+        if not isinstance(sim, MockTransport):
+            raise TypeError("run() scores against the simulated field; use drive() on a real rover")
+        outcome = self.drive(policy, budget=budget, deadline=deadline)
+        readings = outcome.readings
+        layout = sim.layout
         grid = GridSpec.for_field(self.cfg.field, self.cfg.mapping.output_resolution)
-        t_end = self.transport.times[-1] if self.transport.times else 0.0
-        mean, var = map_now(self.cfg, grid, readings, t_end)
-        truth_g = truth_on_grid(self.transport.truth(t_end), grid)
-        poses_arr = np.array(self.transport.poses, dtype=np.float64)
-        times_arr = np.array(self.transport.times, dtype=np.float64)
+        t_end = sim.times[-1] if sim.times else 0.0
+        mean, var = map_now(self.cfg, grid, list(readings), t_end)
+        truth_g = truth_on_grid(sim.truth(t_end), grid)
+        poses_arr = np.array(sim.poses, dtype=np.float64)
+        times_arr = np.array(sim.times, dtype=np.float64)
         m_met = map_metrics(truth_g, mean, var, self.cfg.mapping.dry_threshold)
         r_met = run_metrics(
             probes_used=len(readings),
@@ -491,32 +527,32 @@ class MissionExecutor:
             poses=poses_arr,
             mission_time_s=float(t_end),
             layout=layout,
-            plant_contacts=len(self.transport.contacts),
+            plant_contacts=len(sim.contacts),
         )
         result = RunResult(
             cfg=self.cfg,
-            seed=self.transport.seed,
+            seed=sim.seed,
             policy=f"robot:{policy}",
             layout=layout,
             grid=grid,
             truth_grid=truth_g,
             mean=mean,
             var=var,
-            readings=tuple(readings),
+            readings=readings,
             poses=poses_arr,
             times=times_arr,
-            contacts=tuple(self.transport.contacts),
+            contacts=tuple(sim.contacts),
             map_metrics=m_met,
             run_metrics=r_met,
-            corr_length=self.transport.soil_start.corr_length,
-            anomalies=self.transport.soil_start.anomalies,
-            truth_at=self.transport.truth,
+            corr_length=sim.soil_start.corr_length,
+            anomalies=sim.soil_start.anomalies,
+            truth_at=sim.truth,
         )
         return RobotMissionReport(
-            status=status,
-            reason=reason,
+            status=outcome.status,
+            reason=outcome.reason,
             commands_sent=self._seq,
-            final_telemetry=tel,
+            final_telemetry=outcome.telemetry,
             result=result,
         )
 

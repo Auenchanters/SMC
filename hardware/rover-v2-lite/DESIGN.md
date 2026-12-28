@@ -2,7 +2,7 @@
 
 Written 2026-12-28. Status: **four wheels chosen by the owner on 2026-12-28. No hardware bought or built;** the software is written and laptop-tested. Build steps: [BUILD_PLAN.md](BUILD_PLAN.md). Wiring and use: [README.md](README.md).
 
-Parent design: `hardware/rover-v2/` in [apchow/SMC](https://github.com/apchow/SMC). Not chosen: [the three-wheel version](DESIGN-three-wheel.md). Numbers marked [A] are assumptions to check on the bench.
+Parent design: `hardware/rover-v2/` in [apchow/SMC](https://github.com/apchow/SMC). The production design is now [`hardware/rover-v3/`](../rover-v3/DESIGN.md) (34 kg, about $3,145 in parts); this is the cheap prototype to learn from first, not a replacement for it. Not chosen: [the three-wheel version](DESIGN-three-wheel.md). Numbers marked [A] are assumptions to check on the bench.
 
 ## 1. Intent
 
@@ -71,7 +71,11 @@ Window mechanism: a [comparable motor](https://www.robotshop.com/products/power-
  ────────────────── ground
 ```
 
-- **Rocker:** one steel beam per side carries two wheels and pivots on an M12 bolt in line with the probe. A flat bar across the front, pivoted at its centre and joined to both beams by rod ends, keeps the body at their average angle.
+- **Rocker:** one steel beam per side carries two wheels and pivots on an M12 bolt in line with the probe. A flat bar across the front, pivoted at its centre, joins both beams and keeps the body at their average angle.
+- **Balance-bar joints: pins in slots, not rod-end links.** The V3 audit found that V2's links had to stretch about 8 mm when one wheel climbs a 100 mm step, so they would bind or bend. Instead, weld a 5 mm plate to each beam, 125 mm ahead of its pivot, with a slot running front to back. A smooth 10 mm pin on each end of the bar (240 mm apart) slides in it.
+  - Slot at least 26 mm long, for 8 mm of slide each way. At 15 degrees of beam tilt the pin slides 4.3 mm.
+  - Leave 6 mm of free movement along the pin each way. It needs 4.4 mm.
+  - Rubber stops on the body at 15 degrees. Grease the slots, and check them for wear after every field day.
 - **Balance:** stand the rover on a pipe under the probe line and move batteries or bricks until it balances within 15 mm.
 - **Probe travel:** tips park at 150 mm, level with the belly, and go to 60 mm deep, plus 20 mm for low ground.
 - **Stripper foot:** a plate with a 3 mm rubber wiper, held at the rod tips by two light springs. A microswitch closes when it meets the soil. At least 60 mm of rod must stay exposed below the compressed foot.
@@ -125,7 +129,7 @@ Quoted prices are web listings seen on 2026-12-28; recheck before buying.
 | 8 | 12 to 5 V converter | 100 | Estimate |
 | 9 | ST-Link programmer | 250 | Estimate |
 | 10 | Kill plug, cord, fuses | 250 | Estimate |
-| 11 | Steel, bolts, bearings, rod ends, drawer slide, welding | 2,500 | Estimate |
+| 11 | Steel, bolts, bearings, slotted plates and pins, drawer slide, welding | 2,500 | Estimate |
 | 12 | Wire, connectors, lunchbox enclosure | 400 | Estimate |
 | 13 | Stripper foot and two microswitches | 100 | Estimate |
 | 14 | 12 V battery charger | 350 | Estimate |
@@ -142,4 +146,5 @@ Quoted prices are web listings seen on 2026-12-28; recheck before buying.
 2. **Hoverboard compatibility:** ask for a photo of the inside before paying.
 3. **Small solid wheels** sink and slip more in loose soil. Prefer hoverboards with 8.5-inch off-road tyres.
 4. **Cheap probe:** rod material, count and length are unconfirmed. Ask the seller; otherwise buy the ₹3,037 [DFRobot SEN0600](https://evelta.com/rs485-modbus-rtu-soil-temperature-and-moisture-sensor-for-arduino-ip68-5-30v/).
-5. **Depth is 60 mm,** below the v2 brief's 100 mm. Call the result a surface-moisture survey. Dry days only.
+5. **Wheels held from one side.** Hoverboard motors hang on a single stub axle, which V3 rejects for a production machine. Acceptable at walking pace; check the clamps after every run.
+6. **Depth is 60 mm,** below the v2 brief's 100 mm. Call the result a surface-moisture survey. Dry days only.

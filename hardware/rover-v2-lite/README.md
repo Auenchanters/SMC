@@ -2,7 +2,7 @@
 
 The low-cost four-wheel prototype. [DESIGN.md](DESIGN.md) says what it is and why, [BUILD_PLAN.md](BUILD_PLAN.md) says how to build it, and this page covers wiring, loading and running.
 
-**Status:** the software is tested on a laptop with a pretend rover. It has never run on an ESP32 or moved a real motor. Every number marked `PLACEHOLDER` in [the settings](../../configs/rover_v2_lite.yaml) must be measured first.
+**Status:** the software is tested on a laptop with a pretend rover. It has never run on an ESP32 or moved a real motor. Every number marked `PLACEHOLDER` in [the settings](settings.yaml) must be measured first.
 
 ## Try it without a rover
 
@@ -84,8 +84,11 @@ Join the rover's Wi-Fi with the laptop, stand it still, and from the repo folder
 | `uv run python hardware/rover-v2-lite/laptop/survey.py --park` | Brings the probe up |
 | `uv run python hardware/rover-v2-lite/laptop/survey.py --manual` | You push the rover; Enter probes |
 | `uv run python hardware/rover-v2-lite/laptop/survey.py --budget 60` | Drives the planned survey, stopping at each lane stake |
+| `uv run python hardware/rover-v2-lite/laptop/survey.py --policy greedy_variance --budget 30` | Chooses each stop from the readings so far |
 
 Someone walks beside it holding the kill cord on every run. Ctrl+C stops the rover and saves the readings so far.
+
+The field's size and lanes come from `--config`. **Make a config that matches the real plot first:** the rover drives where the config says the lanes are, and the geofence uses its edges.
 
 ## If something goes wrong
 
@@ -98,6 +101,7 @@ Someone walks beside it holding the kill cord on every run. Ctrl+C stops the rov
 | `wheels_stuck` | Free the wheels, or check both hall wires |
 | `drive_timeout` | It could not finish the leg: check the gyro, `gyro_sign` and the wheel directions |
 | `no_mission`, `no_position` | The rover restarted; start the survey again |
+| `geofence violation` | The plan leaves the field in `--config`; fix the config |
 | `log_failed` | The ESP32's flash is full; copy and delete old `rover_*.jsonl` files |
 | `the rover restarted` | Skip the rover program (see *Load it*), then copy the readings: `uvx mpremote cp :rover_<mission>.jsonl .` |
 

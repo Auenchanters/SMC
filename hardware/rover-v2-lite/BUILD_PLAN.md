@@ -16,6 +16,8 @@
 > - The motor is cut on current alone. A rover lifting itself off the ground looks like the probe going deeper.
 > - Steering follows the planned line, matching the simulator's `PurePursuit`, instead of heading straight for the target.
 > - The right motor board and the soil probe share a serial port, because the ESP32 has only two to spare.
+> - The survey runs through the team's `agrisim.robot.MissionExecutor`, so it has their geofence and probing strategies. `laptop/transport.py` connects the two.
+> - The balance bar uses pins in slots, not rod ends (DESIGN.md Section 5).
 > - Decisions live in `lib/brain.py`, joined to the log by `lib/node.py`, so the whole rover can be tested without hardware.
 > - An independent review found 10 problems (one critical: a depth-sensor glitch saved a false good reading). All are fixed, each with a test that failed first.
 > - Log lines also carry `seq` and `stall_current_a`; `probe_id` names the sensor.
@@ -27,7 +29,7 @@
 - Link timeout 500 ms. Mission ends at 34.5 V. Wheels locked unless the probe is parked.
 - Rover at most 650 mm tall and 550 mm wide; about 24.7 kg.
 - Status words: `ok`, `failed_hard_soil`, `misread`, `dropped`.
-- SMC repo rules: no GPL code in the repo, no compiler, Windows PowerShell commands one per line, physical numbers only in `configs/*.yaml`, commits authored by the human with **no AI attribution lines**.
+- SMC repo rules: no GPL code in the repo, no compiler, Windows PowerShell commands one per line, physical numbers only in `settings.yaml` (not in `configs/`, where `agrisim doctor` expects simulator scenarios only), commits authored by the human with **no AI attribution lines**.
 
 ## Review Focus
 
@@ -45,7 +47,7 @@ All under `hardware/rover-v2-lite/` unless the path starts elsewhere.
 
 | File | Job |
 |---|---|
-| `configs/rover_v2_lite.yaml` | Every physical number, marked `# PLACEHOLDER: calibrate` |
+| `settings.yaml` | Every physical number, marked `# PLACEHOLDER: calibrate` |
 | `tools/export_settings.py` | Turns that file into `firmware/settings.json` for the ESP32 |
 | `firmware/lib/push.py` | One probe cycle: approach, insert, read, retract |
 | `firmware/lib/hover.py` | Messages to and from the motor boards |
@@ -54,7 +56,8 @@ All under `hardware/rover-v2-lite/` unless the path starts elsewhere.
 | `firmware/lib/record.py` | Writes and reads the reading lines |
 | `firmware/lib/motion.py` | Position from wheel counts and gyro; steering |
 | `firmware/bench.py`, `firmware/rover.py` | Pins and loops only, no decisions |
-| `laptop/survey.py` | Sends the route, keeps the link alive, saves the log |
+| `laptop/transport.py` | Keeps the link alive; lets `MissionExecutor` drive this rover |
+| `laptop/survey.py` | The command to run a survey; saves the run folder |
 | `tests/rover_lite/` | Tests, with a `conftest.py` that adds `firmware/lib` to the path |
 
 ---
@@ -82,9 +85,10 @@ Copy-Item -Recurse C:\Users\Lenovo\Desktop\folderAp\02-APPS\smc\hardware\rover-v
 
 - [ ] Fill the bucket with field soil packed as in the bed. Stand it on the scale and note the reading.
 - [ ] Push the rods in slowly to the 60 mm mark. Record the **highest** reading minus the first one. Do this 10 times in dry soil and 10 times in soil watered the day before.
-- [ ] Write all 20 numbers in `tests/bench/g0_push.csv` with columns `soil,peak_kg`.
+- [ ] **In the same bucket, for Rover V3:** repeat the 10 dry pushes with three 3.5 mm rods to 100 mm. This is a first look at gate S0.1 in [V3's protocol](../rover-v3/S0_BENCH_PROTOCOL.md), whose limit is 258 N (26 kg on the scale). It does not replace that test, which needs a load cell.
+- [ ] Write every number in `tests/bench/g0_push.csv` with columns `soil,rod_mm,depth_mm,peak_kg`.
 
-**Pass, using the highest dry reading:**
+**Pass, using the highest dry reading with the 3 mm rods:**
 
 | Dry push | Next step |
 |---|---|
@@ -94,7 +98,7 @@ Copy-Item -Recurse C:\Users\Lenovo\Desktop\folderAp\02-APPS\smc\hardware\rover-v
 
 ### Task 3 [code]: Probe cycle
 
-**Files:** create `configs/rover_v2_lite.yaml`, `tools/export_settings.py`, `firmware/lib/push.py`, `tests/rover_lite/conftest.py`, `tests/rover_lite/test_push.py`.
+**Files:** create `settings.yaml`, `tools/export_settings.py`, `firmware/lib/push.py`, `tests/rover_lite/conftest.py`, `tests/rover_lite/test_push.py`.
 
 **Interfaces, produces:**
 - `Push(cfg: dict)` with `start(t_ms)`, `step(t_ms, travel_mm, foot, top, current_a) -> float` (motor duty, -1 to 1, positive is down), `set_reading(vwc_or_none)`, `state`, `parked: bool`, `result: dict | None`.
@@ -262,6 +266,7 @@ def test_half_written_last_line_is_skipped():
 
 - [ ] Measure the real wheels, probe unit and batteries, then draw the frame to DESIGN.md Sections 4 and 5: track 335, wheelbase 300, belly 150, axles 82 mm up.
 - [ ] Build the two rocker beams, using the hoverboards' own axle clamps, then the body and the front balance bar.
+- [ ] **Check the balance bar:** lift one front wheel 100 mm and lower it, 20 times. The pins must slide freely, never reach the end of a slot, and the body must not twist.
 - [ ] **Check the rocker:** put a 100 mm block under one wheel. All four wheels must still press on the ground, and the body must tilt about 10 degrees, not 19.
 - [ ] Wire to DESIGN.md Section 6. Check polarity with a meter before connecting any board. Fit both fuses and the kill plug.
 - [ ] **Weigh and balance:** about 24.7 kg, balancing within 15 mm of the probe. Add bricks if light.
@@ -295,7 +300,7 @@ def test_heading_comes_from_gyro(cfg):
 - [ ] **Step 2:** Run them (expect an import failure), implement `Pose`, run again. Expected: 16 passed in total. Commit.
 - [ ] **Step 3:** Write `rover.py`: the bench loop plus wheel counts from one hall wire per side, the gyro, the soil probe, and the log in flash. At mission end write `rover_<mission_id>.jsonl` and its `.sha256`.
 - [ ] **Step 4:** Write `survey.py --manual`: Enter triggers a probe; the log is copied to the laptop and checked against its `.sha256`.
-- [ ] **Step 5: Calibrate the probe.** Take 30 soil samples from dry to wet. Read each with the probe, weigh a known volume, dry in an oven at 105 °C to constant weight, and weigh again. Fit a line and put it in the YAML.
+- [ ] **Step 5: Calibrate the probe.** Take 30 soil samples from dry to wet. Read each with the probe, weigh a known volume, dry in an oven at 105 °C to constant weight, and weigh again. Fit a line and put it in the YAML. Then make a calibrated field scenario from the survey's `probes.csv` with the team's `uv run agrisim calibrate --readings <probes.csv>`.
 - [ ] **Step 6: Field.** Switch the motors off, push the rover down one lane from a painted stake, and probe every metre, 20 times.
 
 **Pass:** 20 valid lines on the laptop; end position within 0.25 m of a tape measure. **You now have real field data.**

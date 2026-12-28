@@ -16,6 +16,6 @@ for folder in (LITE / "firmware" / "lib", LITE / "firmware", LITE / "laptop", LI
 @pytest.fixture
 def cfg() -> dict[str, Any]:
     """The real settings file, so the tests also check that it is complete."""
-    text = (ROOT / "configs" / "rover_v2_lite.yaml").read_text(encoding="utf-8")
+    text = (LITE / "settings.yaml").read_text(encoding="utf-8")
     settings: dict[str, Any] = yaml.safe_load(text)
     return settings

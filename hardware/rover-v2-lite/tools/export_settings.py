@@ -1,4 +1,4 @@
-"""Turn configs/rover_v2_lite.yaml into the settings.json that is copied to the rover."""
+"""Turn settings.yaml into the settings.json that is copied to the rover."""
 
 import json
 from pathlib import Path
@@ -15,5 +15,5 @@ def export(source: Path, target: Path) -> None:
 
 if __name__ == "__main__":
     out = HERE.parent / "firmware" / "settings.json"
-    export(HERE.parents[2] / "configs" / "rover_v2_lite.yaml", out)
+    export(HERE.parent / "settings.yaml", out)
     print(f"wrote {out}")

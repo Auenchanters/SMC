@@ -309,6 +309,8 @@ opens a Rerun viewer showing the field, plants, lanes, the moving rover, probe p
 - Decision (2026-11-12): calibration runs in `scripts/calibrate_cookfarm.py`, outside the package, with `rdata` (MIT) and `pandas` (BSD-3) supplied by `uv run --with`. The Cook Farm data file is downloaded at run time from the GSIF R package's repository (the package is GPL; the data is Gasch et al. 2015) and is not stored here. Only fitted numbers are committed.
 - Decision (2026-11-12): `WeatherConfig.field_capacity`, `drainage_per_h` and `evapotranspiration_mm_per_h` are optional when `physical:` is set, and still required without it.
 - Decision (2026-12-29): the low-cost rover's ESP32 runs MicroPython (MIT), so the decision code is tested with pytest and needs no compiler. `mpremote` (MIT) is run with `uvx` to copy files; it is not a project dependency.
+- Decision (2026-12-29): `MissionExecutor.drive` carries out a survey on any `SurveyTransport` and returns a `SurveyOutcome`; `run` calls it and then scores against the simulated field, so it stays limited to `MockTransport`. Reason: a real rover has no known truth. The low-cost rover plugs in through `hardware/rover-v2-lite/laptop/transport.py`.
+- Decision (2026-12-29): the low-cost rover keeps its own message format between laptop and ESP32 instead of `StreamTransport`'s frames, because it needs a 100 ms keep-alive, resends and log copying over UDP. The seam is the transport interface, not the bytes.
 - Open (2026-12-29): the low-cost design needs GPL-3.0 firmware on the hoverboard motor boards. No GPL code is in this repository, but rule 3 in HANDOVER.md says the team must agree first. Not decided.
 
 ## Outcomes & Retrospective
