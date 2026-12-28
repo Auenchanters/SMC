@@ -10,6 +10,7 @@ from typing import Protocol
 import numpy as np
 import numpy.typing as npt
 from pykrige.ok import OrdinaryKriging
+from scipy.spatial.distance import cdist
 
 from agrisim.config import CensoredConfig, FieldConfig, MappingConfig
 from agrisim.sensor import ProbeReading
@@ -55,12 +56,16 @@ class _Readings:
         self._xyz: list[tuple[float, float, float]] = []  # valid readings
         self._failed: list[tuple[float, float]] = []  # failed insertions, kept when censoring
         self._censored = censored
+        self._version = 0
+        self._xyz_cache: tuple[int, FloatArray] | None = None
 
     def update(self, reading: ProbeReading) -> None:
         if reading.valid and reading.value is not None:
             self._xyz.append((reading.x, reading.y, reading.value))
+            self._version += 1
         elif self._censored is not None:
             self._failed.append((reading.x, reading.y))
+            self._version += 1
 
     def _censored_value(self, c: CensoredConfig) -> float:
         """E[theta | theta < threshold] for a normal prior fitted to the valid readings.
@@ -72,10 +77,11 @@ class _Readings:
         and one censored value never shifts the next.
         """
         z = np.array([value for _, _, value in self._xyz], dtype=np.float64)
-        if len(z) < c.min_readings:
+        if len(z) < max(2, c.min_readings):
             return float(c.threshold - c.sigma_floor)
         mu = float(z.mean())
-        sd = max(float(z.std(ddof=1)), c.sigma_floor)
+        raw_sd = float(z.std(ddof=1))
+        sd = raw_sd if math.isfinite(raw_sd) and raw_sd > c.sigma_floor else c.sigma_floor
         alpha = (c.threshold - mu) / sd
         pdf = math.exp(-0.5 * alpha * alpha) / math.sqrt(2.0 * math.pi)
         cdf = 0.5 * (1.0 + math.erf(alpha / math.sqrt(2.0)))
@@ -87,11 +93,15 @@ class _Readings:
     @property
     def xyz(self) -> FloatArray:
         """(n, 3) x, y, value: the valid readings, then any censored ones."""
+        if self._xyz_cache is not None and self._xyz_cache[0] == self._version:
+            return self._xyz_cache[1]
         rows = list(self._xyz)
         if self._censored is not None and self._failed:
             value = self._censored_value(self._censored)
             rows += [(x, y, value) for x, y in self._failed]
-        return np.array(rows, dtype=np.float64).reshape(-1, 3)
+        arr = np.array(rows, dtype=np.float64).reshape(-1, 3)
+        self._xyz_cache = (self._version, arr)
+        return arr
 
 
 def _global_mean(z: FloatArray, grid: GridSpec) -> tuple[FloatArray, FloatArray]:
@@ -124,9 +134,11 @@ class IDWMapper(_Readings):
         if len(xyz) == 0:
             return np.full(shape, np.nan), np.full(shape, np.nan)
         gx, gy = np.meshgrid(grid.x_centres, grid.y_centres)
-        d = np.hypot(gx[..., None] - xyz[:, 0], gy[..., None] - xyz[:, 1])
+        pts = np.column_stack([gx.ravel(), gy.ravel()])
+        d = cdist(pts, xyz[:, :2])
         w = 1.0 / np.maximum(d, 1e-9) ** self.power
-        return (w * xyz[:, 2]).sum(-1) / w.sum(-1), np.full(shape, np.nan)
+        mean = ((w @ xyz[:, 2]) / w.sum(axis=1)).reshape(shape)
+        return mean, np.full(shape, np.nan)
 
 
 class KrigingMapper(_Readings):
@@ -139,16 +151,20 @@ class KrigingMapper(_Readings):
     def __init__(self, cfg: MappingConfig) -> None:
         super().__init__(cfg.censored)
         self.cfg = cfg
+        self._fit_cache: tuple[int, OrdinaryKriging | None] | None = None
 
     def _fit(self) -> OrdinaryKriging | None:
         """The fitted kriging model, or None when the fallback applies."""
+        if self._fit_cache is not None and self._fit_cache[0] == self._version:
+            return self._fit_cache[1]
         xyz = self.xyz
         if len(xyz) < self.cfg.min_readings or np.ptp(xyz[:, 2]) == 0:
+            self._fit_cache = (self._version, None)
             return None
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                return OrdinaryKriging(
+                ok: OrdinaryKriging | None = OrdinaryKriging(
                     xyz[:, 0],
                     xyz[:, 1],
                     xyz[:, 2],
@@ -157,7 +173,9 @@ class KrigingMapper(_Readings):
                 )
         except (ValueError, np.linalg.LinAlgError) as exc:
             log.warning("kriging failed (%s); using global mean", exc)
-            return None
+            ok = None
+        self._fit_cache = (self._version, ok)
+        return ok
 
     def covariance(self) -> Callable[[FloatArray], FloatArray] | None:
         """C(h) = sill - gamma(h) of the fitted variogram (C(0) = sill, nugget included), or None

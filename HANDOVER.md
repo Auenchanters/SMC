@@ -1,9 +1,9 @@
 # Handover: agrisim (Layer A)
 
-You are taking over a finished first version of the soil-moisture survey simulator and the first rover hardware design. This page tells you how to set it up, how to test it end to end, what results to expect, and what is still open. Read [README.md](README.md) first for what the project does, or watch the two narrated videos: the [explainer](docs/media/agrisim-explainer.mp4) and the [live demo](docs/media/agrisim-demo.mp4). The quickest way to see what the project does is the 3D replay: `uv run agrisim run --config configs/demo.yaml --seed 7 --view`.
+You are taking over a finished first version of the soil-moisture survey simulator and the rover hardware design. This page tells you how to set it up, how to test it end to end, what results to expect, and what is still open. Read [README.md](README.md) first for what the project does, [docs/india_farm2sim_rd/00_MASTER_RD_BLUEPRINT.md](docs/india_farm2sim_rd/00_MASTER_RD_BLUEPRINT.md) for the complete India real-data + `farm2sim` image-to-YAML/Python + M13–M20 build dossier, or watch the two narrated videos: the [explainer](docs/media/agrisim-explainer.mp4) and the [live demo](docs/media/agrisim-demo.mp4). The quickest way to see what the project does is the 3D replay: `uv run agrisim run --config configs/demo.yaml --seed 7 --view`.
 
-State (18 Oct 2026; first handover 14 Oct):
-- ExecPlan milestones M0 to M9, M11 (weather, probe misreads, rechecks) and M12 (agribench, the benchmark) are done, plus the 3D replay and rover v2. M10 (photoreal replay) has phases 1 to 3 done; phase 4 (plants) is open. 135 tests pass.
+State (22 Dec 2026 audit update; earlier handover 18 Oct / 14 Oct):
+- ExecPlan milestones M0 to M12 (including M10 photoreal 3D rendering overhaul and botanical plants, M11 weather/rechecks, M12 agribench) are done, plus the Hugging Face Space app (`huggingface_space/`), the production-intent `hardware/rover-v3/` design (`45/45` automated checks passed, `bom.csv`, `S0_BENCH_PROTOCOL.md`), and Production Plan software Phases 1 (`calibrate.py`), 2 (`robot.py`), 3 (`advisor.py`), 6 (`irrigation.py`), and 7 (`doctor.py`). **207 tests** pass.
 - Our agribench entry `planned_survey` scores 75.2 on the latest fresh fields (73.9, 75.8 and 78.5 on earlier ones; 0 = random, 100 = clairvoyant oracle). It has the highest overall score of any real strategy and finds dry zones better than every baseline on 7 of 8 tasks (all 8 in the previous run). On map error it only ties the best simple design, so the benchmark still says "below state of the art". Every `agrisim suite` run writes `brief.md`, the next task for whoever improves the entry ([benchmarks/README.md](benchmarks/README.md)).
 - CI is green: tests on Windows and Ubuntu, a hardware job that rebuilds and audits the rover figures, and the agribench quick tier.
 - Every decision, surprise and result is in [EXECPLAN.md](EXECPLAN.md).
@@ -11,7 +11,7 @@ State (18 Oct 2026; first handover 14 Oct):
 
 ## 0. If you are a coding agent (Claude Code or similar), start here
 
-Read in this order: [CLAUDE.md](CLAUDE.md) (rules; Claude Code loads it automatically), this file, then [EXECPLAN.md](EXECPLAN.md) and [context.md](context.md) when you need the reasoning behind a decision. For hardware work, read [hardware/rover-v2/README.md](hardware/rover-v2/README.md) and [DESIGN.md](hardware/rover-v2/DESIGN.md) (v1 in `hardware/rover-v1/` is superseded and kept for reference).
+Read in this order: [CLAUDE.md](CLAUDE.md) (rules; Claude Code loads it automatically), this file, then [EXECPLAN.md](EXECPLAN.md) and [context.md](context.md) when you need the reasoning behind a decision. For hardware work, read [hardware/rover-v3/README.md](hardware/rover-v3/README.md) and [DESIGN.md](hardware/rover-v3/DESIGN.md) (`rover-v2` and `rover-v1` are superseded concepts kept for reference).
 
 Hard rules. Each one has broken something or is a team decision, so do not work around them:
 
@@ -22,10 +22,10 @@ Hard rules. Each one has broken something or is a team decision, so do not work 
 5. **Placeholders.** Physical numbers live only in `configs/*.yaml`, marked `# PLACEHOLDER: calibrate`.
 6. **Never weaken or delete a test** to make it pass. Fix the code, or record the problem in the ExecPlan.
 7. **Generated files: do not edit them by hand.**
-   - `hardware/rover-v*/drawings/*.svg`, `hardware/rover-v*/anatomy/*.html` and `hardware/rover-v2/CALCULATIONS.md` come from each folder's `model.mjs`. Rebuild them, then commit; CI fails if they are stale.
+   - `hardware/rover-v*/drawings/*.svg`, `hardware/rover-v*/blueprints/*.svg`, `hardware/rover-v*/anatomy/*.html` and `hardware/rover-v*/CALCULATIONS.md` come from each folder's `model.mjs`. Rebuild them, then commit; CI fails if they are stale.
    - `docs/img/*` (except `architecture.svg`) and `docs/media/survey.mp4` come from `scripts/make_media.py`.
    - `docs/media/agrisim-explainer.*`, `docs/media/agrisim-demo.*` and `docs/img/viewer3d*.jpg` come from `scripts/demo_video/`.
-   - `src/agrisim/viewer3d/rover-model.mjs` is a byte-for-byte copy of `hardware/rover-v2/model.mjs` (the 3D rover is built from it). After changing the model, copy it; a test fails until you do.
+   - `src/agrisim/viewer3d/rover-model.mjs` is a byte-for-byte copy of `hardware/rover-v3/model.mjs` (the 3D rover is built from it). After changing the model, copy it; a test fails until you do.
    - `src/agrisim/viewer3d/vendor/` is three.js 0.186.1 exactly as published (MIT); addons are in `vendor/jsm/` with three.js's own folder layout. Do not edit it; to upgrade, replace the files and update its README.txt and the Decision Log.
    - `src/agrisim/viewer3d/assets/` holds CC0 assets (sky photo, and later textures and models). Each one is listed with its source and licence in `assets/LICENSES.md`; add new ones there.
 8. **Pull before you edit README.md or HANDOVER.md.** Two people edit them.
@@ -40,7 +40,7 @@ uv run pytest -q
 .\scripts\check_licenses.ps1
 ```
 
-If you changed anything under `hardware/`, also run the rebuild and audit commands in that folder's README ([v2](hardware/rover-v2/README.md), [v1](hardware/rover-v1/README.md)). Then update the ExecPlan's Progress, Surprises & Discoveries, Decision Log and Outcomes sections, and check that CI on GitHub is green after you push.
+If you changed anything under `hardware/`, also run the rebuild and audit commands in that folder's README ([v3](hardware/rover-v3/README.md), [v2](hardware/rover-v2/README.md), [v1](hardware/rover-v1/README.md)). Then update the ExecPlan's Progress, Surprises & Discoveries, Decision Log and Outcomes sections, and check that CI on GitHub is green after you push.
 
 Do not run `--rerun` from an agent's shell unless the user wants the viewer. It opens a window, and the command does not return until that window is closed (see EXECPLAN, M6 surprises). To produce a recording without a window, call `run_survey(..., rerun=True, rrd_path=..., spawn=False)`.
 
@@ -68,8 +68,8 @@ Work through these in order and tick each one. "Expected" values came from the t
 |---|---|---|
 | A1 | `uv run ruff check .` | `All checks passed!` |
 | A2 | `uv run ruff format --check .` | all files already formatted |
-| A3 | `uv run mypy` | `Success: no issues found in 24 source files` |
-| A4 | `uv run pytest -q` | `70 passed` (about 50 to 140 s) |
+| A3 | `uv run mypy` | `Success: no issues found in 32 source files` |
+| A4 | `uv run pytest -q` | `207 passed` (about 85 to 120 s) |
 | A5 | `.\scripts\check_licenses.ps1` | exit code 0, with no GPL, AGPL or LGPL package listed |
 
 ### B. One survey
@@ -80,7 +80,7 @@ Work through these in order and tick each one. "Expected" values came from the t
 | B2 | Open the new `runs\<time>_seed7\` folder | `config.yaml`, `metrics.json`, `truth.npy`, `estimate.npy`, `variance.npy`, `probes.csv`, `path.csv`, `maps.png` |
 | B3 | Run B1 again, then `fc.exe runs\<first>\metrics.json runs\<second>\metrics.json` | `FC: no differences encountered` (determinism) |
 | B4 | `uv run agrisim run --config configs/demo.yaml --seed 7 --rerun` | The Rerun viewer opens. Left: "The field from above" (robot in red, plants in green, readings as dots) and "Average map error over time". Right: a "How to read this" panel and the four maps with plain names. Press play or drag the time bar: the survey replays at 30x and the maps update after each reading. The folder gains `recording.rrd`. |
-| B4b | `uv run agrisim run --config configs/demo.yaml --seed 7 --view` | Prints the same numbers as B1, then `3D viewer: http://127.0.0.1:<port>/` and opens it in your browser. The robot (AgriRover v2: rocker beams that follow the ground, the probe tower in the open bay) drives between tomato rows, stops, pushes the probe in; marks appear and the map fills in. The "Right now" panel ends at "Survey complete", `60 of 60 (1 failed)`, `466 m`, plants touched `0`, map off by `±3.0 % points`. Ctrl+C in the terminal stops it. The folder gains `scene.json` (about 1.2 MB). |
+| B4b | `uv run agrisim run --config configs/demo.yaml --seed 7 --view` | Prints the same numbers as B1, then `3D viewer: http://127.0.0.1:<port>/` and opens it in your browser. The robot (AgriRover v3: slotted-yoke rocker beams, split solar canopies, side-sliding cleaning cartridge, 100 mm probe tower in the open bay) drives between tomato rows, stops, pushes the probe in; marks appear and the map fills in. The "Right now" panel ends at "Survey complete", `60 of 60 (1 failed)`, `466 m`, plants touched `0`, map off by `±3.0 % points`. Ctrl+C in the terminal stops it. The folder gains `scene.json` (about 1.2 MB gzipped). |
 | B4c | `uv run agrisim view runs\<the B4b folder>` | The same replay opens again without re-running. On a folder without `scene.json` it says to use `--view` (exit code 2). |
 | B4d | `uv run agrisim run --config configs/scenarios/rain_shower.yaml --seed 7 --policy fixed_plus_recheck --view` | RMSE `0.0303`, `59 valid / 60 used`, path `641.0 m / 2054 s`, plant contacts `0`. In the replay, from 10:00 to 20:00 of mission time it rains: streaks fall, the light dims, the soil turns darker and wetter, and the panel says "Raining 20 mm an hour". After the route, the robot goes back to a few spots; the panel says "checking again" and why. |
 | B5 | `uv run agrisim run --config configs/demo.yaml --seed 7 --policy greedy_variance --budget 30` | plant contacts `0`; the rover drives in reverse inside lanes rather than turning around |
@@ -179,11 +179,11 @@ Report problems as GitHub issues with the command, the seed and the config file 
 | Phase 2 (Gazebo / ROS 2 in WSL2) | Separate plan, not started |
 | agribench: our entry is below state of the art | `planned_survey` beats every baseline on 7 of 24 task metrics in the latest run (8 in the previous one), all of them dry-zone F1. Map error and CRPS tie the coverage designs on soil that does not change, which the evidence says is near the honest limit of v1; whether v2 should gate them differently is a team decision. Dry-zone detection in `harsh_b60` comes and goes: won in the previous run, not in the latest. The latest `runs/suite_*/brief.md` lists what to try next ([benchmarks/README.md](benchmarks/README.md) Section 9) |
 | `dov` baseline fixed within v1 (18 Oct) | It bid on every site and crawled along one lane (−109). It now follows the paper and the authors' code (DOVTD, [benchmarks/README.md](benchmarks/README.md) Section 5) and scores 47.8. Our entry's scores, `baseline.json` and the frozen worlds did not change, but `dov` scores from earlier runs are not comparable (Section 8 there). Still open for the team: it is a one-rover reading of a multi-robot method (it bids on 3 tasks per round, as in their 3-robot trials); a multi-robot track would test the real thing |
-| M10 phase 4 (plants in the 3D replay) | Not started; phases 1 to 3 are done |
+| M10 phase 4 (plants in the 3D replay) | Done (`d8b3e0a`, botanical plants, wind, rain, tracks, particles) |
 | Physical soil model is not in the benchmark | It is opt-in (`weather.physical`); `benchmarks/v1` still uses the bucket. Adding it means a v2 benchmark folder and a Decision Log entry |
 | Physical soil model: drip and sideways spread untested on data | Only rain, drainage and drying were checked (Cook Farm, [docs/CALIBRATION.md](docs/CALIBRATION.md)). Needs our own plot: readings before and after a drip run |
 | Lane-centre probes miss drip water | Measured: map error 0.026 to 0.035 with the drip running (12 fields; 0.036 on 30). Needs a longer probe reach (hardware) or row-aware mapping; see the blueprint set, sheet 5 |
-| `CLAUDE.md` restored (13 Nov), not yet brought up to date | It was removed on 22 Oct and is back as it was then. Its contributor list still says "teammate: TBD" although two teammates have merged work; it says `uv run mypy src` where CI now runs `uv run mypy`; and its "no web dashboard" rule disagrees with `ai_agronomist/control_centre_app.py` (next rows) |
+| `CLAUDE.md` contributor list & rules | Contributor list still says "teammate: TBD" (team decision); web-dashboard rule and `agrisim suite` wording updated 22 Dec 2026 |
 | Two hardware plans disagree | `docs/pitch/prototype_kit_bom.csv` / `docs/pitch/ROADMAP.md` (Raspberry Pi kit, about $266) against `hardware/rover-v2/` (22 kg, 175 N probe push). The kit is too light to push a probe into dry soil. The team must pick one |
 | Case-study labels | `examples/case_studies/success` found 6% of the dry area and `examples/case_studies/failure` 34%, by their own metrics. Rename or redo them before a demo. Their saved debriefs were written before the rule-based verdict and contradict it (the merged rules call both PARTIAL) |
 | Blueprint PDF is printed by hand | CI now rebuilds the five sheets and `index.html` (`blueprints.mjs`) and fails if they are stale. `AgriRover-v2-blueprints.pdf` is still printed from `index.html` by hand, so reprint it after a model change |
@@ -198,7 +198,7 @@ Report problems as GitHub issues with the command, the seed and the config file 
 - The trained model: `models/ppo_v1/model.zip` (MaskablePPO, 200k steps, seed 0, budget 30, 6 envs), plus its held-out evaluation summary.
 - All run outputs go to `runs/`, which git ignores. Nothing there is needed to reproduce anything.
 - The videos: [docs/media/agrisim-explainer.mp4](docs/media/agrisim-explainer.mp4) and [docs/media/agrisim-demo.mp4](docs/media/agrisim-demo.mp4), made by [scripts/demo_video/](scripts/demo_video/).
-- Rover hardware: [hardware/rover-v2/](hardware/rover-v2/) (current) and [hardware/rover-v1/](hardware/rover-v1/) (superseded). In each, `model.mjs` is the single source of truth for every dimension, the probe force and timing, and the bill of materials. The drawings, v2's CALCULATIONS.md and both folders' figures are generated from it.
+- Rover hardware: [hardware/rover-v3/](hardware/rover-v3/) (current production-intent design, mirrored in `viewer3d/` and audited in CI; `rover-v2/` and `rover-v1/` kept for reference). In each, `model.mjs` is the single source of truth; `CALCULATIONS.md`, `bom.csv`, drawings, and blueprints are generated from it.
 - CI: [.github/workflows/ci.yml](.github/workflows/ci.yml). The `test` job runs the quality gates on Windows and Ubuntu. The `hardware` job rebuilds and audits the rover figures and fails if the committed ones are stale.
 
 ## 5. Changes in the last session before handover
@@ -251,3 +251,33 @@ A written gold standard (12 lines, [EXECPLAN.md](EXECPLAN.md), Validation and Ac
 - **AI debrief on a newer model (13 Nov):** `qwen3.5:4b` replaces `qwen2.5:3b` (needs a current Ollama; `ai_agronomist/setup_models.bat` pulls it). Thinking is switched off, an empty answer is an error, and the prompt and the report now say why the verdict is what it is. Comparison in [docs/LLM_COMPARISON.md](docs/LLM_COMPARISON.md).
 - **Open:** the app's three AI agronomists behave as one, because `write_debrief.py` sends its own system message, which replaces the Modelfile's. Their Modelfiles also ask for nutrients, pH and conductivity, which the rover does not measure. Decide: one model, or make the three really differ.
 - **Restructure (13 Nov):** the AI debrief layer is in `ai_agronomist/`, the pitch documents in `docs/pitch/`, saved outputs in `examples/`. Old to new names: [EXECPLAN.md](EXECPLAN.md) Decision Log. Where to look for anything: the repository map in [CLAUDE.md](CLAUDE.md).
+
+## 9. Changes on 22 December 2026 & Continuation Handover
+
+Completed across commits `2987c00`, `97b30f9`, and this handover commit (all gates green: `ruff`, `ruff format`, `mypy` Windows + Linux, **207 pytest tests**, licence gate, `agrisim doctor` PASS, `hardware/rover-v3/audit.mjs` 45/45, `agrisim suite --tier quick --fail-on hard`, live Space `Auenchanters/SMC` deployed and verified `RUNNING`):
+
+- **Security, efficiency & Space deploy hardening:** Fixed `scripts/deploy_huggingface_space.py` missing `benchmarks/v1/worlds/` (broke *Hard soil* live on Space); hardened `huggingface_space/app.py` (locks, rate/queue caps, Origin check, GZip, CSP, Cache-Control, non-blocking cached example scene); hardened `view3d.py` (gzip `scene.json` 5.7× smaller, Host check, no dir listing, CSP); added `KrigingMapper` fit caching, `cdist` + Cholesky optimizations in `policies.py` (bit-identical public-field benchmark scores); added SHA-256 + zip-slip/zip-bomb validation to `env.py` with `models/ppo_v1/model.zip.sha256`; ignored `output/` in `.gitignore`.
+- **3D playback, wind & speed-scaling fixes:** Coupled wind, leaf flutter, flag ripples, rain, particles, and drone orbit to `envRate(effSpeed)` (`0` when paused, `1..10×` capped) and added idle WebGL render skipping when paused.
+- **Rover V3 production-intent design & viewer/CI migration:** Created [hardware/rover-v3/](hardware/rover-v3/) (`model.mjs`, `calc.mjs`, `bom.mjs` → `bom.csv`, `drawings.mjs`, `blueprints.mjs`, `audit.mjs` 45/45 passed, `DESIGN.md`, `S0_BENCH_PROTOCOL.md`) and `configs/scenarios/rover_v3.yaml`; migrated `src/agrisim/viewer3d/rover-model.mjs`, `js/rover.js`, `tests/test_view3d.py`, and `.github/workflows/ci.yml` to V3 (57 modeled parts + animated lateral wiper-cartridge slide).
+- **Production Plan Phases 1, 2, 3, 6 & 7 implemented:**
+  - Phase 1: `src/agrisim/calibrate.py` + `agrisim calibrate` (real CSV ingest, dedup, paired-lab probe bias/noise/slope calibration, hard-soil threshold fit, variogram fit → `calibration.json` + `MEASURED` YAML).
+  - Phase 2: `src/agrisim/robot.py` + `agrisim robot-run` (CRC32 JSONL wire protocol, `StreamTransport`, `MockTransport`, geofence/E-stop/link-loss/30%-SoC `SafetyGuard`, `MissionExecutor`).
+  - Phase 3: `src/agrisim/advisor.py` + `agrisim debrief` (offline deterministic `none` backend, SHA-256 prompt cache, `RunStore` history grounding, 5-rule contradiction validator).
+  - Phase 6: `src/agrisim/irrigation.py` + `agrisim irrigate` (per-row/segment conservative irrigation litres, `irrigation_plan.csv`, `valve_schedule.json`, asymmetric water regret; surfaced in Space Simulator & Console).
+  - Phase 7: `src/agrisim/doctor.py` + `agrisim doctor` (validates configs, `LOCK.json`, PPO SHA-256, Rover V3 sync, SQLite `PRAGMA integrity_check`, disk headroom).
+- **Dev-seed benchmark check (0–19):** Verified failure-rate damping / `w_dry=15` in `PlannedSurvey` did NOT beat `spatial_coverage` RMSE on `demo_b30` (`0.03225` vs `0.03196`) or `harsh_b60` (`0.03556` vs `0.03497`); kept `PlannedSurvey` unchanged (honest negative result recorded in `EXECPLAN.md`).
+- **Reconciled docs & Modelfiles:** Aligned `ai_agronomist/modelfiles/*` with `configs/verdict_rules.yaml`, separated Stage 0 bench kit (`$266`) from AgriRover V3 (`$3,145`) in `docs/pitch/*`, added `examples/README.md` without modifying frozen outputs, updated `README.md`, `CLAUDE.md`, `FUTURE_SCOPE.md`, `PRODUCTION_PLAN.md`, and `EXECPLAN.md`.
+
+### Exact next tasks for the continuing agent (in priority order)
+
+1. **Benchmark entry & mapper research (dev seeds 0–99 only, never edit `benchmarks/v1/`):**
+   - Do NOT re-test `w_dry`/failure-damping alone (already checked on dev seeds 0–19).
+   - Test structural signal: anisotropic variogram / row-drift kriging (`research.md` WP5) and multi-step rollout lookahead (`WP7`) to break the `below_sota` RMSE/CRPS tie against `spatial_coverage` / `moisturemapper_a1` (start from `runs/suite_20261221T205817Z/brief.md`), or propose `agribench v2` gating `water_regret` + real-data track.
+   - Optionally replace the global 128-d CNN in `env.py` with a per-site fully convolutional / attention action head (`WP8`) if RL is kept; current PPO scores `-3.09` to `13` on quick tier.
+2. **Production Plan Phases 0 (expanded multi-farm SQLite schema/migrations) & 5 (multi-farm auth/sync):**
+   - See [docs/PRODUCTION_PLAN.md](docs/PRODUCTION_PLAN.md) Phases 0 & 5 (`farms`/`fields`/`zones`/`readings` migrations and offline-first sync).
+3. **3D viewer cold-load optimization:**
+   - Optional: downsample/compress `kloofendal_48d_partly_cloudy_puresky_2k.hdr` (5.32 MB of 11.98 MB `viewer3d/assets/`) and consider compact typed-array / base64 scene encoding (preserving `test_view3d.py` contract or adding a `v3` scene loader).
+4. **Physical Gate S0–S3 execution (requires hardware / field access):**
+   - Follow [hardware/rover-v3/S0_BENCH_PROTOCOL.md](hardware/rover-v3/S0_BENCH_PROTOCOL.md): collect 100–150 real tomato-plot readings + lab cores, feed into `uv run agrisim calibrate`, build native STEP CAD + FEA (Gate S1), run electrical/50°C soak bench (Gate S2), and test canopy clearance (Gate S3) before machining Rover V3.
+5. **Re-record narrated videos (`scripts/demo_video/`)** once Rover V3 & current benchmark numbers are finalized.

@@ -84,11 +84,15 @@ class FieldLayout:
         (x0, _), (x1, _) = self.lanes[0].coords
         return lane_sites(self.lane_y, x0, x1, spacing)
 
+    @cached_property
+    def _stem_tree(self) -> KDTree:
+        return KDTree(self.stems)
+
     def site_ok(self, sites: list[ProbeSite]) -> npt.NDArray[np.bool_]:
         """True where a site is at least stem_keepout from every stem."""
         if not sites or len(self.stems) == 0:
             return np.ones(len(sites), dtype=bool)
-        d, _ = KDTree(self.stems).query(np.array([(s.x, s.y) for s in sites]))
+        d, _ = self._stem_tree.query(np.array([(s.x, s.y) for s in sites]))
         return np.asarray(d >= self.cfg.stem_keepout)
 
     def candidate_probe_sites(self, spacing: float) -> list[ProbeSite]:

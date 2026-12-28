@@ -13,7 +13,8 @@ from typing import Protocol
 
 import numpy as np
 import numpy.typing as npt
-from scipy.linalg import solve_triangular
+from scipy.linalg import cho_factor, cho_solve, solve_triangular
+from scipy.spatial.distance import cdist
 from scipy.special import ndtr
 
 from agrisim.config import SimConfig
@@ -65,6 +66,14 @@ class Policy(Protocol):
     def choose(self, ctx: Context) -> int: ...
 
 
+def _maximin_distance(ctx: Context) -> FloatArray:
+    """Distance from each candidate site to the nearest probed location (maximin fallback)."""
+    probed = np.array([(r.x, r.y) for r in ctx.readings], dtype=np.float64).reshape(-1, 2)
+    if len(probed) == 0:
+        return np.ones(len(ctx.sites))
+    return np.asarray(cdist(ctx.site_xy, probed).min(axis=1), dtype=np.float64)
+
+
 def uncertainty(cfg: SimConfig, ctx: Context) -> FloatArray:
     """Kriging variance at every site from the readings so far.
 
@@ -77,11 +86,7 @@ def uncertainty(cfg: SimConfig, ctx: Context) -> FloatArray:
     pred = mapper.predict_points(ctx.site_xy[:, 0], ctx.site_xy[:, 1])
     if pred is not None:
         return pred[1]
-    probed = np.array([(r.x, r.y) for r in ctx.readings]).reshape(-1, 2)
-    if len(probed) == 0:
-        return np.ones(len(ctx.sites))
-    d = np.linalg.norm(ctx.site_xy[:, None, :] - probed[None, :, :], axis=2)
-    return np.asarray(d.min(axis=1), dtype=np.float64)
+    return _maximin_distance(ctx)
 
 
 def _best(score: FloatArray, visited: BoolArray) -> int:
@@ -134,13 +139,14 @@ def doubt(cfg: SimConfig, ctx: Context) -> FloatArray:
     # How far each reading is from what its 6 nearest neighbours suggest (inverse distance).
     # ponytail: leave-one-out kriging would be sharper but costs a refit per reading.
     resid = np.zeros(len(xyz))
-    for k, (x, y, v) in enumerate(xyz):
-        others = np.delete(xyz, k, axis=0)
-        if len(others):
-            d = np.hypot(others[:, 0] - x, others[:, 1] - y)
-            near = np.argsort(d)[:6]
-            w_ = 1 / np.maximum(d[near], 1e-6) ** 2
-            resid[k] = v - float((w_ * others[near, 2]).sum() / w_.sum())
+    if len(xyz) > 1:
+        dist_mat = cdist(xyz[:, :2], xyz[:, :2])
+        np.fill_diagonal(dist_mat, np.inf)
+        k_near = min(6, len(xyz) - 1)
+        for k in range(len(xyz)):
+            near = np.argsort(dist_mat[k])[:k_near]
+            w_ = 1.0 / np.maximum(dist_mat[k, near], 1e-6) ** 2
+            resid[k] = xyz[k, 2] - float((w_ @ xyz[near, 2]) / w_.sum())
     # Typical disagreement in this field (robust: a few bad readings do not inflate it). Only a
     # reading 3 times further off than that is odd.
     scale = max(cfg.probe.noise_std, 1.4826 * float(np.median(np.abs(resid))))
@@ -192,12 +198,12 @@ class MoistureSeeker:
             mapper.update(r)
         pred = mapper.predict_points(ctx.site_xy[:, 0], ctx.site_xy[:, 1])
         if pred is None:
-            return _best(uncertainty(self.cfg, ctx), ctx.visited)
+            return _best(_maximin_distance(ctx), ctx.visited)
 
         mean, var = pred
         # Scale the mean to make the exponential effective (approx 0.1 to 0.4 VWC)
         scale = 0.2
-        score = var * np.exp(-mean / scale)
+        score = var * np.exp(-np.clip(mean, -10.0, 10.0) / scale)
         return _best(score, ctx.visited)
 
 
@@ -255,8 +261,11 @@ class DistanceOverVariance:
         f = self.cfg.field
         s = math.sqrt(f.length_x * f.width_y / self.CELLS)
         nx = math.ceil(f.length_x / s)
+        ny = math.ceil(f.width_y / s)
         x, y = ctx.site_xy[:, 0], ctx.site_xy[:, 1]
-        cell = ((f.width_y - y) // s * nx + np.minimum(x // s, nx - 1)).astype(np.int64)
+        cx = np.clip((x // s).astype(np.int64), 0, nx - 1)
+        cy = np.clip(((f.width_y - y) // s).astype(np.int64), 0, ny - 1)
+        cell = cy * nx + cx
         free = ~ctx.visited & ~np.isin(cell, list(self._spent))
         if not free.any():  # every cell has had its task: start another pass
             self._spent.clear()
@@ -266,7 +275,11 @@ class DistanceOverVariance:
         open_cells = np.unique(cell[free])
         top = open_cells[np.argsort(-mean[open_cells], kind="stable")[: self.SHORTLIST]]
         tasks = np.array([_best(np.where(cell == c, var, -np.inf), ~free) for c in top])
-        keep = var[tasks] >= 0.75 * float(np.median(var[var > 0]))
+        pos_var = var[var > 0]
+        if pos_var.size:
+            keep = var[tasks] >= 0.75 * float(np.median(pos_var))
+        else:
+            keep = np.zeros(len(tasks), dtype=bool)
         self._spent.update(int(c) for c in top[~keep])
         if keep.any():  # all dropped: bid on them anyway (their robots would idle instead)
             tasks, top = tasks[keep], top[keep]
@@ -293,19 +306,39 @@ class MutualInformation:
         cov = mapper.covariance()
         free = np.flatnonzero(~ctx.visited)
         if cov is None or len(free) < 2:
-            return _best(uncertainty(self.cfg, ctx), ctx.visited)
+            pred = mapper.predict_points(ctx.site_xy[:, 0], ctx.site_xy[:, 1])
+            return _best(pred[1] if pred is not None else _maximin_distance(ctx), ctx.visited)
         a = mapper.xyz[:, :2]
         u = ctx.site_xy[free]
 
         def k(p: FloatArray, q: FloatArray) -> FloatArray:
-            return cov(np.linalg.norm(p[:, None, :] - q[None, :, :], axis=2))
+            return cov(cdist(p, q))
 
         k_ua = k(u, a)
-        sol = np.linalg.lstsq(k(a, a), k_ua.T, rcond=None)[0]
-        given_probed = np.maximum(cov(np.zeros(1))[0] - (k_ua * sol.T).sum(axis=1), 0.0)
+        k_aa = k(a, a)
+        c0 = float(cov(np.zeros(1))[0])
+        jitter = max(c0 * 1e-8, 1e-12)
+        k_aa_reg = k_aa + jitter * np.eye(len(a))
+        try:
+            sol = cho_solve(cho_factor(k_aa_reg, lower=True), k_ua.T)
+        except np.linalg.LinAlgError:
+            sol = np.linalg.lstsq(k_aa_reg, k_ua.T, rcond=None)[0]
+        given_probed = np.maximum(c0 - (k_ua * sol.T).sum(axis=1), 0.0)
         k_uu = k(u, u)
-        prec = np.linalg.inv(k_uu + 1e-6 * float(k_uu[0, 0]) * np.eye(len(u)))
-        given_rest = 1.0 / np.maximum(np.diag(prec), 1e-12)  # Schur complement
+        diag_j = max(float(k_uu[0, 0]) * 1e-6, 1e-12)
+        k_uu_reg = k_uu + diag_j * np.eye(len(u))
+        try:
+            chol_u = np.linalg.cholesky(k_uu_reg)
+            linv = np.asarray(
+                solve_triangular(chol_u, np.eye(len(u)), lower=True), dtype=np.float64
+            )
+            prec_diag = (linv * linv).sum(axis=0)
+        except np.linalg.LinAlgError:
+            try:
+                prec_diag = np.diag(np.linalg.inv(k_uu_reg))
+            except np.linalg.LinAlgError:
+                return _best(given_probed, ctx.visited)
+        given_rest = 1.0 / np.maximum(prec_diag, 1e-12)  # Schur complement
         return int(free[np.argmax(given_probed / given_rest)])
 
 
@@ -318,7 +351,7 @@ def coverage_sites(cfg: SimConfig, ctx: Context, k: int, rng: np.random.Generato
     k = min(k, int((~ctx.visited).sum()), len(pts))  # a small field can have fewer grid points
     centres = pts[rng.choice(len(pts), k, replace=False)]
     for _ in range(30):  # Lloyd iterations
-        label = np.linalg.norm(pts[:, None, :] - centres[None, :, :], axis=2).argmin(axis=1)
+        label = cdist(pts, centres, "sqeuclidean").argmin(axis=1)
         centres = np.array(
             [pts[label == j].mean(axis=0) if (label == j).any() else centres[j] for j in range(k)]
         )
@@ -402,12 +435,17 @@ def acquisition(cfg: SimConfig, ctx: Context) -> tuple[FloatArray, FloatArray] |
     gx, gy = np.meshgrid(np.arange(0.5, f.length_x, 1.0), np.arange(0.5, f.width_y, 1.0))
     cells = np.column_stack([gx.ravel(), gy.ravel()])
     psill = float(cov(np.array([1e-9]))[0])  # the smooth part of the sill
+    if psill <= 1e-12:
+        return None
     nugget = max(float(cov(np.zeros(1))[0]) - psill, 1e-6 * psill)
 
     def k(p: FloatArray, q: FloatArray) -> FloatArray:
-        return cov(np.maximum(np.linalg.norm(p[:, None, :] - q[None, :, :], axis=2), 1e-9))
+        return cov(np.maximum(cdist(p, q), 1e-9))
 
-    chol = np.linalg.cholesky(k(a, a) + nugget * np.eye(len(a)))
+    try:
+        chol = np.linalg.cholesky(k(a, a) + nugget * np.eye(len(a)))
+    except np.linalg.LinAlgError:
+        return None
 
     def lsolve(b: FloatArray) -> FloatArray:
         return np.asarray(solve_triangular(chol, b, lower=True), dtype=np.float64)

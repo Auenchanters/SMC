@@ -1,4 +1,15 @@
-# DESIGN.md: SMC survey app, direction C "Row marker"
+# SMC survey workspace
+
+The Simulator, Console and 3D replay use a dark workspace with an optional light theme. The shared palette, typography and controls live in `src/agrisim/viewer3d/theme.css`. The two Space pages add their navigation and tour rules in `huggingface_space/web/app.css`.
+
+- Keep the rover visible. Put setup and results to the left, telemetry and probe points to the right, and playback below the field. Narrow screens use collapsible setup and a toggle for the inspector.
+- Use colour for measurements and exceptions. Plain soil is the initial layer. Map overlays, probe markers and the timeline use the scales in `js/layers.js`.
+- The replay owns mission time. Seeking, selecting a point and stepping between stops update the same rover pose, map, readings and timeline. Stored verdicts cover the entire survey.
+- The empty history opens an example generated with seed 7. This preview does not enter the run store. Tours open on request.
+
+## Archived design reference
+
+The original “Row marker” direction below describes the mock-ups in `design/app/`. The live app follows the workspace rules above.
 
 Chosen by the owner on 14 Nov 2026 from `design/redesigns/` (C), with three additions: a dark mode, purposeful motion, and two separate pages (the simulator, where an operator runs and watches a survey; the console, where a manager reviews runs, fields and settings). The pages in `design/app/` are the reference mock-ups.
 

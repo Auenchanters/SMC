@@ -4,11 +4,11 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
-const FOLLOW_OFFSET = new THREE.Vector3(-2.3, 1.45, 0.3); // behind the robot along the lane, above the plants
+const FOLLOW_OFFSET = new THREE.Vector3(-1.48, 0.91, 0.46); // behind the robot along the lane, above the plants
 const DRONE = { radius: 5.2, height: 4.4, turn: 0.07 }; // m, m, rad per second of wall time
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 
-export function createCamera(view, D) {
+export function createCamera(view, D, { onChange } = {}) {
   const { camera, renderer } = view;
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -16,6 +16,7 @@ export function createCamera(view, D) {
   controls.maxPolarAngle = THREE.MathUtils.degToRad(87);
   controls.minDistance = 0.6;
   controls.maxDistance = 140;
+  if (onChange) controls.addEventListener("change", onChange);
   const focus = new THREE.Vector3();
   let mode = "follow";
   let flight = null;
@@ -26,10 +27,21 @@ export function createCamera(view, D) {
     flight = { p0: camera.position.clone(), t0: controls.target.clone(), p1: position, t1: target, start: performance.now(), ms: still.matches ? 0 : seconds * 1000 };
   };
   const cams = document.getElementById("cams");
+  const picker = document.createElement("select");
+  picker.id = "camSelect";
+  picker.setAttribute("aria-label", "Camera");
+  picker.onchange = () => set(picker.value);
+  cams.after(picker);
   function set(m) {
     mode = m;
+    picker.value = m;
+    flight = null;
     for (const b of cams.children) b.setAttribute("aria-pressed", String(b.dataset.mode === m));
-    if (m === "overhead") flyTo(D.CENTRE.clone().add(new THREE.Vector3(0, 30, 13)), D.CENTRE.clone());
+    if (m === "overhead") {
+      const span = Math.max(D.LY, D.LX / camera.aspect);
+      const height = 0.65 * span / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      flyTo(D.CENTRE.clone().add(new THREE.Vector3(0, height, 4)), D.CENTRE.clone());
+    }
     if (m === "follow") flyTo(focus.clone().add(FOLLOW_OFFSET), focus.clone());
     if (m === "drone") flyTo(focus.clone().add(droneOffset()), focus.clone(), 1.8);
   }
@@ -40,6 +52,7 @@ export function createCamera(view, D) {
     if (key) b.title = `Key ${key}`;
     b.onclick = () => set(m);
     cams.appendChild(b);
+    picker.add(new Option(label, m));
   }
   controls.addEventListener("start", () => {
     flight = null; // the user took the camera
@@ -63,11 +76,13 @@ export function createCamera(view, D) {
       flight = null;
     },
     distance: () => camera.position.distanceTo(controls.target),
-    update(now, roverPosition, dt) {
+    update(now, roverPosition, dt, playing = true) {
       focus.copy(roverPosition);
       focus.y += 0.25;
-      if (mode === "drone" && !still.matches) droneAngle += DRONE.turn * dt;
+      if (mode === "drone" && playing && !still.matches) droneAngle += DRONE.turn * dt;
+      let busy = mode === "drone" && playing && !still.matches;
       if (flight) {
+        busy = true;
         const f = flight.ms ? Math.min(1, (now - flight.start) / flight.ms) : 1;
         const e = f < 0.5 ? 2 * f * f : 1 - (-2 * f + 2) ** 2 / 2;
         const target = tracking() ? focus : flight.t1;
@@ -83,7 +98,10 @@ export function createCamera(view, D) {
         controls.target.add(shift);
         camera.position.add(shift);
       }
+      const prevPx = camera.position.x + camera.position.y + camera.position.z;
       controls.update();
+      const postPx = camera.position.x + camera.position.y + camera.position.z;
+      return busy || Math.abs(postPx - prevPx) > 1e-4;
     },
   };
 }

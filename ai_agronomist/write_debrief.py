@@ -16,7 +16,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import yaml
 from openai import OpenAI
 
 from agrisim.verdict import Facts, load_rules
@@ -28,11 +27,13 @@ RULES = load_rules(Path(__file__).resolve().parents[1] / "configs" / "verdict_ru
 
 DURATION_TOLERANCE_MIN = 1.0
 
-# Prose that contradicts a survey in which no plant was touched.
+# Prose that contradicts zero plant contacts (guarded against negated/zero phrasing).
 CONTACT_CONTRADICTIONS = (
     r"(?:not|never|didn'?t|did not|failed to)\s+"
     r"(?:achiev\w*|maintain\w*|keep\w*|reach\w*|record\w*)[^.\n]{0,40}plant\s+contacts?",
-    r"plant\s+contacts?[^.\n]{0,40}(?:occurred|happened|recorded|were made|detected)",
+    r"(?<!\bzero )(?<!\b0 )(?<!\bno )plant\s+contacts?\s*(?!\(\s*0\b)[^.\n]{0,40}"
+    r"(?:occurred|happened|were recorded|were made|detected)",
+    r"(?<!never )(?<!not )(?<!didn't )(?<!did not )"
     r"(?:touched|hit|damaged|collided with|contacted)\s+(?:a|the|some|any)?\s*plants?\b",
 )
 VERDICT_LINE = r"\bmission status\b[^.\n]{0,60}"
@@ -62,11 +63,8 @@ contact unless the number above is greater than 0."""
 
 
 def load_run_data(run_dir: Path) -> tuple[dict[str, Any], list[dict[str, str]]]:
-    """The run's config and metrics, plus the 10 driest probes."""
+    """The run's metrics, plus the 10 driest probes."""
     data: dict[str, Any] = {}
-    config_path = run_dir / "config.yaml"
-    if config_path.is_file():
-        data["config"] = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     metrics_path = run_dir / "metrics.json"
     if metrics_path.is_file():
         data["metrics"] = json.loads(metrics_path.read_text(encoding="utf-8"))
@@ -202,7 +200,7 @@ def _complete(client: OpenAI, model: str, messages: list[dict[str, str]]) -> str
     in code, and a thinking model (Qwen 3.5) otherwise spends minutes and its whole answer on
     reasoning and returns no text. An empty answer is an error, never an empty report."""
     response = client.chat.completions.create(  # type: ignore[call-overload]
-        model=model, messages=messages, reasoning_effort="none"
+        model=model, messages=messages, reasoning_effort="none", max_tokens=1200
     )
     text = (response.choices[0].message.content or "").strip()
     if not text:
@@ -267,16 +265,25 @@ def main() -> int:
         print(generate_prompt(facts, hotspots))
         return 0
 
+    out_name = Path(args.output)
+    if out_name.is_absolute():
+        print(f"Error: --output must be a relative path inside {run_path}.", file=sys.stderr)
+        return 2
+    run_resolved = run_path.resolve()
+    output_path = (run_resolved / out_name).resolve()
+    if not output_path.is_relative_to(run_resolved):
+        print(f"Error: --output escapes run directory {run_path}.", file=sys.stderr)
+        return 2
+
     print(f"Consulting local AI agronomist ({args.model}) at {args.url}...")
     try:
-        client = OpenAI(base_url=args.url, api_key="ollama")  # dummy key for a local server
+        client = OpenAI(base_url=args.url, api_key="ollama", timeout=120.0)
         narrative = ask_model(client, args.model, facts, hotspots)
     except Exception as exc:
         print(f"Error talking to the local LLM: {exc}", file=sys.stderr)
         return 3
 
     problems = validate_report(narrative, facts)
-    output_path = run_path / args.output
     output_path.write_text(render_report(facts, narrative, problems), encoding="utf-8")
     print(f"Debrief written to: {output_path}")
     if problems:

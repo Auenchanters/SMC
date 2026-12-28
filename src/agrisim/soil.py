@@ -93,14 +93,14 @@ class SoilTruth:
         y = (np.arange(shape[0]) + 0.5) * res
         gx, gy = np.meshgrid(x, y)
 
-        # Drip lines: wetter along each plant row, fading to zero at lane centres.
+        # Drip lines: wetter along each plant row, fading to zero at lane centres (1D across y).
         if len(layout.row_y):
-            d_row = np.abs(gy[..., None] - layout.row_y).min(axis=-1)
-            stripe = np.where(
+            d_row = np.abs(y[:, None] - layout.row_y).min(axis=-1)
+            stripe_y = np.where(
                 d_row < f.row_spacing / 2, np.cos(np.pi * d_row / f.row_spacing) ** 2, 0.0
             )
-            planted = (gx >= f.headland) & (gx <= f.length_x - f.headland)
-            vwc += cfg.drip_stripe_amplitude * stripe * planted
+            planted = (x >= f.headland) & (x <= f.length_x - f.headland)
+            vwc += cfg.drip_stripe_amplitude * stripe_y[:, None] * planted[None, :]
 
         anomalies: list[Anomaly] = []
         specs: list[tuple[Literal["dry", "wet"], tuple[int, int], tuple[float, float], float]] = [
@@ -131,12 +131,18 @@ class SoilTruth:
         fy = np.clip(
             (np.asarray(y, dtype=np.float64) - self.origin[1]) / self.resolution - 0.5, 0, ny - 1
         )
-        x0 = np.minimum(np.floor(fx).astype(int), nx - 2)
-        y0 = np.minimum(np.floor(fy).astype(int), ny - 2)
+        x0 = np.maximum(0, np.minimum(np.floor(fx).astype(int), nx - 2))
+        y0 = np.maximum(0, np.minimum(np.floor(fy).astype(int), ny - 2))
         tx, ty = fx - x0, fy - y0
-        g = self.grid.astype(np.float64)
-        top = g[y0, x0] * (1 - tx) + g[y0, x0 + 1] * tx
-        bot = g[y0 + 1, x0] * (1 - tx) + g[y0 + 1, x0 + 1] * tx
+        x1 = np.minimum(x0 + 1, nx - 1)
+        y1 = np.minimum(y0 + 1, ny - 1)
+        g = self.grid
+        g00 = g[y0, x0].astype(np.float64, copy=False)
+        g10 = g[y0, x1].astype(np.float64, copy=False)
+        g01 = g[y1, x0].astype(np.float64, copy=False)
+        g11 = g[y1, x1].astype(np.float64, copy=False)
+        top = g00 * (1 - tx) + g10 * tx
+        bot = g01 * (1 - tx) + g11 * tx
         return np.asarray(top * (1 - ty) + bot * ty, dtype=np.float64)
 
     def mean_over_disc(self, x: float, y: float, r: float) -> float:

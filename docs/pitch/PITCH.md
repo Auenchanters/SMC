@@ -12,16 +12,18 @@ We have developed a full-stack software prototype that simulates a precision rov
 3. **AI Mission Debrief**: An AI Agronomist that transforms raw telemetry (RMSE, VWC) into a professional executive report for farm managers.
 
 ## The "ROI" for the College
-By funding the hardware phase, the college will transition this from a **Simulation** to a **Physical Prototype**:
-- **Academic Impact**: Research on "Information-Driven Path Planning" and "On-Device Agricultural AI."
-- **Resource Efficiency**: The planning and mapping are tested in simulation, where our planner has the highest overall score against re-implemented published methods. Every soil number is still a placeholder, so the next step is real field readings, then hardware.
-- **Industry Relevance**: Directly applies to Precision Agriculture and AgTech.
+By funding a staged hardware & field-validation phase, the college will ground this simulation in real soil data before machining a full field rover:
+- **Academic Impact**: Research on "Decision-Focused, Lane-Constrained Informative Path Planning" and "Grounded Local-LLM Telemetry Debriefing."
+- **Resource Efficiency**: On the frozen 64-field `agribench v1` full tier (`6690e33`), `planned_survey` has the highest overall score (**75.2** [70.6, 80.7]) and beats every baseline on dry-zone F1 in 7/8 tasks, while tying simple spatial coverage on overall RMSE/CRPS (status: `below_sota`). Every tomato-field soil parameter is still a placeholder, so **Stage 0 real handheld field data comes first**.
+- **Two-Stage Hardware Budget**:
+  1. **Stage 0 Bench & Field Calibration Rig** ([prototype_kit_bom.csv](prototype_kit_bom.csv), `$266` electronics bench kit + a soil-calibrated handheld reference moisture probe): collects 100–150 real tomato-plot readings and validates electronics/logging. Note: `$4` capacitive v1.2 probes are for bench wiring tests only (4.5–4.9% RMSE, 6.5–16% unit spread; `research.md §13`).
+  2. **AgriRover V3 Field-Ready Prototype** ([../../hardware/rover-v3/DESIGN.md](../../hardware/rover-v3/DESIGN.md), `$3,145` parts estimate, 34.1 kg, 100 mm 3-rod 17-4PH FDR probe, IP66 desert-hardened, 45/45 automated design checks passing): machined only after Stage 0 soil-bin & field gates pass.
 
 ## Prototype Demo Workflow
-1. **Simulation**: Rover executes a lane-constrained survey.
-2. **Telemetry**: Logs `metrics.json` and `probes.csv`.
-3. **AI Analysis**: Local Qwen/Llama model generates a `debrief.md`.
-4. **Visualization**: 3D Replay of the mission.
+1. **Simulation**: Rover executes a lane-constrained survey (`agrisim run`).
+2. **Telemetry**: Logs `metrics.json`, `probes.csv`, and `scene.json`.
+3. **AI Analysis**: Local Qwen 3.5 (`qwen3.5:4b`) generates a rule-checked `debrief.md` grounded in `configs/verdict_rules.yaml`.
+4. **Visualization**: Interactive 3D Replay of the Rover V3 mission.
 
-**Current Status**: Software prototype working in simulation | AI analyst integrated (with a rule-based verdict) | Hardware designed, not built
-**Needed**: Rover Chassis, Raspberry Pi 5, Moisture Probes.
+**Current Status**: Software simulator, `agribench`, 3D Rover V3 replay, and rule-checked AI debrief working | Zero own field data yet | Rover V3 parametric design audited (45/45), pending S0–S3 bench/field validation gates.
+**Immediate Need**: Soil-calibrated handheld FDR/TDR probe + tomato plot access (Stage 0), followed by bench kit (`$266`) and S0–S3 validation toward AgriRover V3 (`$3,145`).

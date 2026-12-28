@@ -216,41 +216,43 @@ def run_survey(
     prev = Waypoint(start.x, start.y)
     states, times = [RoverState(start.x, start.y, 0.0)], [0.0]
     t = 0.0
-    for leg in legs:
-        for b in leg:
-            seg = drive_segment(states[-1], (prev.x, prev.y), (b.x, b.y), follower, cfg.dt)
-            seg_times = [t + cfg.dt * (k + 1) for k in range(len(seg))]
-            t = seg_times[-1] if seg else t
-            states += seg
-            times += seg_times
-            prev = b
-            if viz:
-                viz.log_drive(seg_times, seg)
-            if not b.probe:
-                continue
-            t += cfg.probe.insertion_time_s
-            here = states[-1]
-            reading = probe.read(truth(t), here.x, here.y, t, rng_probe)
-            if cfg.rover.along_row_error_std > 0:  # logged where the rover thinks it is
-                err = float(rng_pos.normal(0.0, cfg.rover.along_row_error_std))
-                reading = dataclasses.replace(reading, x=reading.x + err)
-            readings.append(reading)
-            probed.append((here.x, here.y))
-            states.append(here)
-            times.append(t)
-            if viz:
-                viz.log_probe(reading)
-                m, v = map_now(cfg, grid, readings, t)
-                tg = truth_on_grid(truth(t), grid)
-                maps = {"truth": tg, "estimate": m, "abs_error": np.abs(m - tg), "variance": v}
-                viz.log_maps(t, maps, map_metrics(tg, m, v, cfg.mapping.dry_threshold).rmse)
+    try:
+        for leg in legs:
+            for b in leg:
+                seg = drive_segment(states[-1], (prev.x, prev.y), (b.x, b.y), follower, cfg.dt)
+                seg_times = [t + cfg.dt * (k + 1) for k in range(len(seg))]
+                t = seg_times[-1] if seg else t
+                states += seg
+                times += seg_times
+                prev = b
+                if viz:
+                    viz.log_drive(seg_times, seg)
+                if not b.probe:
+                    continue
+                t += cfg.probe.insertion_time_s
+                here = states[-1]
+                reading = probe.read(truth(t), here.x, here.y, t, rng_probe)
+                if cfg.rover.along_row_error_std > 0:  # logged where the rover thinks it is
+                    err = float(rng_pos.normal(0.0, cfg.rover.along_row_error_std))
+                    reading = dataclasses.replace(reading, x=reading.x + err)
+                readings.append(reading)
+                probed.append((here.x, here.y))
+                states.append(here)
+                times.append(t)
+                if viz:
+                    viz.log_probe(reading)
+                    m, v = map_now(cfg, grid, readings, t)
+                    tg = truth_on_grid(truth(t), grid)
+                    maps = {"truth": tg, "estimate": m, "abs_error": np.abs(m - tg), "variance": v}
+                    viz.log_maps(t, maps, map_metrics(tg, m, v, cfg.mapping.dry_threshold).rmse)
 
-    p = poses(states)
-    hits = tuple(path_contacts(p, cfg.rover, layout))
-    mean, var = map_now(cfg, grid, readings, t)
-    truth_grid = truth_on_grid(truth(t), grid)
-    if viz:
-        viz.close()
+        p = poses(states)
+        hits = tuple(path_contacts(p, cfg.rover, layout))
+        mean, var = map_now(cfg, grid, readings, t)
+        truth_grid = truth_on_grid(truth(t), grid)
+    finally:
+        if viz:
+            viz.close()
     return RunResult(
         cfg=cfg,
         seed=seed,

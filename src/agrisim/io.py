@@ -13,6 +13,7 @@ import yaml
 from matplotlib.figure import Figure
 
 if TYPE_CHECKING:
+    from agrisim.config import SimConfig
     from agrisim.sim import RunResult
 
 
@@ -62,9 +63,21 @@ def metrics_dict(result: "RunResult") -> dict[str, Any]:
     return out
 
 
-def save_figure(result: "RunResult", path: Path) -> None:
-    from agrisim.viz import map_ranges  # local import keeps io free of rerun at import time
+def map_ranges(cfg: "SimConfig") -> dict[str, tuple[str, float, float]]:
+    """Fixed colour map and value range per map image, so frames and runs are comparable."""
+    lo, hi = cfg.soil.vwc_clip
+    if hi <= lo:  # equal clip bounds: still a usable colour range
+        lo, hi = lo - 0.01, hi + 0.01
+    s = cfg.soil.std_vwc or 0.01  # a flat field (std_vwc 0) still needs an error scale
+    return {
+        "truth": ("viridis", lo, hi),
+        "estimate": ("viridis", lo, hi),
+        "abs_error": ("magma", 0.0, 2 * s),
+        "variance": ("cividis", 0.0, (2 * s) ** 2),
+    }
 
+
+def save_figure(result: "RunResult", path: Path) -> None:
     f = result.cfg.field
     fig = Figure(figsize=(12, 8), layout="constrained")
     axes = fig.subplots(2, 2)
@@ -94,7 +107,13 @@ def save_figure(result: "RunResult", path: Path) -> None:
 
 
 def save_run(result: "RunResult", out_dir: Path) -> None:
-    """Write config, metrics, grids, probes, path and a 2x2 figure into an existing folder."""
+    """Write config, metrics, grids, probes, path, irrigation plan, and a 2x2 figure."""
+    from agrisim.irrigation import (
+        build_irrigation_plan,
+        write_irrigation_plan_csv,
+        write_valve_schedule_json,
+    )
+
     with (out_dir / "config.yaml").open("w", encoding="utf-8") as fh:
         yaml.safe_dump(result.cfg.model_dump(mode="json"), fh, sort_keys=False)
     with (out_dir / "metrics.json").open("w", encoding="utf-8") as fh:
@@ -111,4 +130,7 @@ def save_run(result: "RunResult", out_dir: Path) -> None:
         w = csv.writer(fh)
         w.writerow(["t_s", "x_m", "y_m", "theta_rad"])
         w.writerows(np.column_stack([result.times, result.poses]).tolist())
+    plan = build_irrigation_plan(result.cfg, result.layout, result.grid, result.mean, result.var)
+    write_irrigation_plan_csv(plan, out_dir / "irrigation_plan.csv")
+    write_valve_schedule_json(plan, out_dir / "valve_schedule.json")
     save_figure(result, out_dir / "maps.png")

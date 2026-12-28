@@ -1,0 +1,54 @@
+# Red Lateritic Soil (Ultisol / Oxisol — Coastal Karnataka / Kerala / Konkan MH).
+# Copy to configs/soils/red_lateritic_ultisol.yaml during Milestone M13.
+# Caveat: ironstone gravel (5-30 mm) raises moisture-independent stone strikes & bad contact.
+extends: ../demo.yaml
+
+soil:
+  grid_resolution: 0.25
+  mean_vwc: 0.22                   # PRIOR: lateritic mid-cycle — calibrate on site
+  std_vwc: 0.04                    # PLACEHOLDER: calibrate
+  corr_length_range: [4.0, 16.0]   # PLACEHOLDER: calibrate
+  covariance: exponential
+  drip_stripe_amplitude: 0.04      # PLACEHOLDER: calibrate
+  dry_patch_count: [1, 3]
+  dry_patch_radius: [1.0, 2.5]
+  dry_patch_depth: 0.06
+  wet_patch_count: [0, 1]
+  wet_patch_radius: [1.0, 2.5]
+  wet_patch_height: 0.05
+  vwc_clip: [0.08, 0.46]
+
+probe:
+  failure_prob: 0.06               # PRIOR: ironstone-nodule stone strikes
+  bad_contact_prob: 0.10           # PRIOR: gravelly voids around 3.5 mm rods
+  bad_contact_drop: 0.05
+  hard_soil:
+    hard_below: 0.15               # PRIOR: dry indurated plinthite crust (2.0-3.8 MPa)
+    width: 0.03
+    fail_prob: 0.45
+    partial_prob: 0.25
+    partial_drop: 0.04
+
+mapping:
+  dry_threshold: 0.212             # FAO-56 tomato (p=0.40); banana 0.218
+
+weather:
+  layer_depth: 0.10
+  infiltration_cv: 0.30
+  infiltration_corr_length: 3.5
+  step_s: 60
+  physical:
+    texture: sandy_clay_loam
+    theta_s: 0.47
+    ks_mm_per_h: 55.0
+    psi_s_cm: 28.0
+    b: 6.80
+    field_capacity: 0.26
+    wilting_point: 0.14
+    crust_factor: 0.75
+    et0_mm_per_day: 4.8            # PRIOR: Konkan/Coastal KA dry season (monsoon 2.5-3.3)
+    crop_coefficient: 1.05
+    depletion_fraction: 0.40
+    diurnal: true
+    start_hour: 9.0
+    lateral_diffusivity_m2_per_h: 0.003

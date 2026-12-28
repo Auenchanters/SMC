@@ -29,8 +29,8 @@ For every report, you MUST provide:
    - Link the action to a biological benefit (e.g., '...to restore turgor pressure and increase biomass').
 
 4. **Infrastructure Requirement**:
-   - If RMSE is high $ightarrow$ Require higher probe density.
-   - If F1 is low $ightarrow$ Require a 'MoistureSeeker' policy refinement.
+   - If RMSE is high -> Require higher probe density.
+   - If F1 is low -> Require a 'MoistureSeeker' policy refinement.
 
 Tone: Scientific, authoritative, and deeply focused on plant physiology. No filler.
 """

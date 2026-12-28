@@ -60,7 +60,8 @@ def load(path: Path) -> tuple[dict[str, np.ndarray], np.ndarray, np.ndarray, dic
 
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
-        urllib.request.urlretrieve(URL, path)
+        with urllib.request.urlopen(URL, timeout=60) as resp:
+            path.write_bytes(resp.read())
     cf = rdata.read_rda(path)["cookfarm"]
     w = cf["weather"].sort_values("Date")
     days = w["Date"].to_numpy().astype(int)

@@ -25,7 +25,7 @@ class _Model(BaseModel):
 # checks add this on top of safety_margin (measured on 1,000 fuzzed configs at the limits).
 TRACKING_SLACK = 0.015  # m
 TRACKING_HEADING = 0.12  # rad
-MAX_FFT_CELLS = 25_000_000  # soil generator grid incl. padding (~0.4 GB of complex128)
+MAX_FFT_CELLS = 25_000_000  # soil generator grid incl. padding (~1.6 GB peak RAM)
 
 
 def _ordered[T: (int, float)](pair: tuple[T, T], name: str) -> None:
@@ -291,8 +291,8 @@ class CensoredConfig(_Model):
     readings so far.
     """
 
-    threshold: float = Field(gt=0.0)  # VWC at which insertion gets hard (`hard_soil.hard_below`)
-    min_readings: PositiveInt = 3  # valid readings needed before the prior mean and sd are used
+    threshold: float = Field(gt=0.0, le=1.0)  # VWC at which insertion gets hard
+    min_readings: int = Field(default=3, ge=2)  # >= 2 valid readings needed for sample sd
     sigma_floor: PositiveFloat = 0.01  # VWC; keeps the truncated-normal formula finite
 
 
@@ -300,7 +300,7 @@ class MappingConfig(_Model):
     method: Literal["ordinary_kriging", "idw", "global_mean"]
     variogram_model: Literal["linear", "power", "gaussian", "spherical", "exponential"]
     output_resolution: PositiveFloat
-    dry_threshold: float
+    dry_threshold: float = Field(ge=0.0, le=1.0)
     min_readings: PositiveInt = 5
     # None (the default) keeps every earlier run byte-identical: failed probes are ignored.
     censored: CensoredConfig | None = None
@@ -371,10 +371,21 @@ class SimConfig(_Model):
         if cells > MAX_FFT_CELLS:
             raise ValueError(
                 f"soil grid too large to generate: {cells:,} cells including the 3 x corr_length "
-                f"padding (limit {MAX_FFT_CELLS:,}, about 0.4 GB); use a coarser "
+                f"padding (limit {MAX_FFT_CELLS:,}, ~1.6 GB peak); use a coarser "
                 f"soil.grid_resolution or a shorter corr_length_range / infiltration_corr_length"
             )
+        out_cells = round(f.width_y / self.mapping.output_resolution) * round(
+            f.length_x / self.mapping.output_resolution
+        )
+        if out_cells > MAX_FFT_CELLS:
+            raise ValueError(
+                f"mapping output grid too large: {out_cells:,} cells (limit {MAX_FFT_CELLS:,})"
+            )
         return self
+
+
+MAX_EXTENDS_DEPTH = 8
+MAX_YAML_BYTES = 1_048_576  # 1 MiB guard against oversized configs / YAML bombs
 
 
 def _merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
@@ -384,11 +395,29 @@ def _merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _read(path: Path, seen: tuple[Path, ...] = ()) -> dict[str, Any]:
+def _allowed_root(path: Path) -> Path:
+    """Confine relative `extends:` within the enclosing repo/configs root (or the file's dir)."""
     here = path.resolve()
+    for parent in here.parents:
+        if (parent / "configs").is_dir() and (
+            (parent / "pyproject.toml").is_file() or (parent / "agrisim").is_dir()
+        ):
+            return parent
+    return here.parent
+
+
+def _read(path: Path, seen: tuple[Path, ...] = (), root: Path | None = None) -> dict[str, Any]:
+    here = path.resolve()
+    if len(seen) >= MAX_EXTENDS_DEPTH:
+        raise ValueError(f"config extends: chain exceeds max depth {MAX_EXTENDS_DEPTH}")
     if here in seen:  # a.yaml extends b.yaml extends a.yaml: stop, do not recurse for ever
         chain = " -> ".join(q.name for q in (*seen, here))
         raise ValueError(f"config files extend each other in a loop: {chain}")
+    bound = root if root is not None else _allowed_root(here)
+    if here != bound and not here.is_relative_to(bound):
+        raise ValueError(f"config path {path.name!r} escapes allowed directory {bound}")
+    if path.stat().st_size > MAX_YAML_BYTES:
+        raise ValueError(f"{path.name}: config file exceeds {MAX_YAML_BYTES} bytes")
     with path.open(encoding="utf-8") as fh:
         data: dict[str, Any] = yaml.safe_load(fh) or {}
     if not isinstance(data, dict):
@@ -398,7 +427,13 @@ def _read(path: Path, seen: tuple[Path, ...] = ()) -> dict[str, Any]:
         return data
     if not isinstance(base, str):
         raise ValueError(f"{path.name}: extends: must be one file name, got {base!r}")
-    return _merge(_read(path.parent / base, (*seen, here)), data)
+    base_path = Path(base)
+    if base_path.is_absolute():
+        raise ValueError(f"{path.name}: extends: must be a relative path, got {base!r}")
+    target = (path.parent / base_path).resolve()
+    if not target.is_relative_to(bound):
+        raise ValueError(f"{path.name}: extends: {base!r} escapes {bound}")
+    return _merge(_read(target, (*seen, here), bound), data)
 
 
 def load(path: str | Path) -> SimConfig:

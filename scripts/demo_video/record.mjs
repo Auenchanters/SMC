@@ -6,10 +6,10 @@
 //   node scripts/demo_video/record.mjs d-view      only this segment
 // Each segment is driven beat by beat (narration.json): a beat lasts as long as its voice.
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { dirname, extname, join, normalize, resolve } from "node:path";
+import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -60,10 +60,17 @@ const beatsFile = () => JSON.parse(readFileSync(join(WORK, "beats.json"), "utf-8
 function serveViewer() {
   const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".css": "text/css", ".jpg": "image/jpeg", ".png": "image/png" };
   const server = createServer((req, res) => {
-    const path = decodeURIComponent(new URL(req.url, "http://x").pathname);
+    let path;
+    try {
+      path = decodeURIComponent(new URL(req.url, "http://x").pathname);
+    } catch {
+      res.writeHead(400).end();
+      return;
+    }
     const [root, rest] = path.startsWith("/work/") ? [WORK, path.slice(6)] : [VIEWER, path.slice(1) || "index.html"];
-    const file = normalize(join(root, rest));
-    if (!file.startsWith(root) || !existsSync(file)) {
+    const rootResolved = resolve(root);
+    const file = resolve(normalize(join(rootResolved, rest)));
+    if ((file !== rootResolved && !file.startsWith(rootResolved + sep)) || !existsSync(file) || !statSync(file).isFile()) {
       res.writeHead(404).end();
       return;
     }
@@ -75,7 +82,7 @@ function serveViewer() {
 const viewerUrl = (srv, run, quality = "high") => `${srv.url}?paused&quality=${quality}&scene=/work/${run}/scene.json`;
 const loaded = `window.viewer && !document.getElementById("loading")`;
 // Explainer footage: no panels, a large title over a dark scrim at the bottom left.
-const cleanHud = `(() => { const s = document.createElement("style"); s.textContent = "#left,#right,#play,#sheetTabs,.tag,#toasts,#tip{display:none!important}"; document.head.appendChild(s); })()`;
+const cleanHud = `(() => { const s = document.createElement("style"); s.textContent = "#toolbar,#readout,#play,#inspector,#layers,.tag,#toasts,#tip{display:none!important} #workspace{display:block} #viewport{height:100dvh}"; document.head.appendChild(s); })()`;
 const titleCard = (title, sub = "") => `(() => {
   let c = document.getElementById("__card");
   if (!c) {
@@ -237,7 +244,7 @@ const VIDEO_SEGMENTS = {
         await a.waitUntil(loaded, 180000);
         await cap("d-open");
       });
-      await a.eval(`document.getElementById("hideIntro").click(); ${V}.setTime(${V}.stops[3].start - 9); ${V}.setSpeed(20); ${V}.setPlaying(true)`);
+      await a.eval(`${V}.setTime(${V}.stops[3].start - 9); ${V}.setSpeed(20); ${V}.setPlaying(true)`);
       await a.beat("d-probe", () => cap("d-probe"));
       await a.beat("d-reading", () => cap("d-reading"));
       await a.beat("d-drone", async () => {
@@ -261,10 +268,10 @@ const VIDEO_SEGMENTS = {
         const step = (a.b("d-layers").dur * 1000) / 5;
         await a.wait(step);
         for (const n of [2, 3, 4]) {
-          await a.clickSel(`#layerButtons button:nth-child(${n})`);
+          await a.eval(`${V}.setLayer(${n - 1})`);
           await a.wait(step - 400);
         }
-        await a.clickSel("#layerButtons button:nth-child(1)");
+        await a.eval(`${V}.setLayer(0)`);
       });
       await a.beat("d-minimap", async () => {
         await cap("d-minimap");
@@ -285,7 +292,7 @@ const VIDEO_SEGMENTS = {
       await a.go(viewerUrl(srv, "view_rain", "medium"));
       await a.until(loaded, 180000);
       const rain = await a.eval(`fetch("/work/view_rain/scene.json").then((r) => r.json()).then((s) => s.rain[0].start_s)`);
-      await a.eval(`document.getElementById("hideIntro").click(); ${V}.setTime(${rain} - 50); ${V}.setSpeed(20); ${V}.setCam("drone")`);
+      await a.eval(`${V}.setTime(${rain} - 50); ${V}.setSpeed(20); ${V}.setCam("drone")`);
       await a.wait(2000);
       await a.eval(`${V}.setPlaying(true)`);
       const b = a.b("d-rain");
@@ -313,11 +320,11 @@ const VIDEO_SEGMENTS = {
       await a.beat("d-phone", async () => {
         const step = (a.b("d-phone").dur * 1000) / 4;
         await a.wait(step);
-        await a.clickSel('#sheetTabs [data-sheet="map"]');
+        await a.eval(`${V}.setSheet("map")`);
         await a.wait(step);
-        await a.clickSel('#sheetTabs [data-sheet="ground"]');
+        await a.eval(`${V}.setSheet("ground")`);
         await a.wait(step);
-        await a.clickSel('#sheetTabs [data-sheet="now"]');
+        await a.eval(`${V}.setSheet("now")`);
       });
       await a.stop();
     },
@@ -336,7 +343,7 @@ const SEGMENTS = {
       const V = "window.viewer";
       await a.go(viewerUrl(srv, "view_demo"));
       await a.until(loaded, 180000);
-      await a.eval(`document.getElementById("hideIntro").click(); ${V}.setTime(${V}.stops[4].start + 3.2)`);
+      await a.eval(`${V}.setTime(${V}.stops[4].start + 3.2)`);
       await a.wait(1500);
       await a.shot(join(REPO, "docs", "img", "viewer3d.jpg"));
       await a.eval(`${V}.setCam("overhead"); ${V}.setTime(${V}.stops[32].start + 3.2); ${V}.select(20)`);
@@ -356,7 +363,7 @@ const SEGMENTS = {
       mkdirSync(dir, { recursive: true });
       await a.go(`http://127.0.0.1:8766/?paused&quality=high&${process.env.LOOKDEV_QUERY ?? ""}`);
       await a.until(`${V} && !document.getElementById("loading")`, 120000);
-      await a.eval(`document.getElementById("hideIntro").click(); ${V}.setTime(${V}.stops[4].start + 3.2)`);
+      await a.eval(`${V}.setTime(${V}.stops[4].start + 3.2)`);
       await a.wait(1500);
       await a.shot(join(dir, `${label}-1-follow.jpg`));
       // Eye level in the lane, looking along the rows at the parked robot.
@@ -384,7 +391,6 @@ const SEGMENTS = {
       mkdirSync(dir, { recursive: true });
       await a.go(`http://127.0.0.1:8766/?paused&quality=high`);
       await a.until(`${V} && !document.getElementById("loading")`, 120000);
-      await a.eval(`document.getElementById("hideIntro").click()`);
       for (const [name, t] of [["1-before", 500], ["2-raining", 1000], ["3-after", 1500]]) {
         await a.eval(`${V}.setCam("follow"); ${V}.setTime(${t})`);
         await a.wait(2500);

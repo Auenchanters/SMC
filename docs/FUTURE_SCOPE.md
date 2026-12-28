@@ -14,7 +14,7 @@ Effort: **S** under a day, **M** 1 to 3 days, **L** a week or more.
 
 ## 1. Next: make the entry win where it does not yet (software only)
 
-agribench status is **below state of the art**. `planned_survey` scores 78.5 out of 100 (73.9 and 75.8 on earlier sets of fresh fields), the highest overall score of any real strategy. It beats every baseline on dry-zone F1 in all 8 tasks of the latest run, but on map error (RMSE, CRPS) it only ties the best simple design. Three gaps remain.
+agribench status is **below state of the art**. On the last full-tier run (`6690e33`, 64 fresh fields per task), `planned_survey` scores **75.2** [95% CI 70.6, 80.7] out of 100 (73.9, 75.8 and 78.5 on earlier sets of fresh fields; 16-field quick-tier draws swing ~20 points, e.g., 63.4 and 53.2 — quote full tier only). It has the highest overall score of any real strategy and beats every baseline on dry-zone F1 in 7 of 8 tasks, but on map error (RMSE, CRPS) it only ties the best simple design. Three gaps remain.
 
 | # | Item | Why (evidence) | What to build | Done when |
 |---|---|---|---|---|
@@ -83,17 +83,15 @@ This is the team's long-term aim: agrisim as a "wind tunnel" for farm robots ([E
 - **Robots as plug-ins:** a small interface, so another team can test its own robot or sensor without editing agrisim.
 - **Several robots:** auction-based task allocation (Roberts-Elliott et al. 2025) and team orienteering on row graphs (RAPID).
 - **Phase 2:** a Gazebo Jetty and ROS 2 world (in WSL2) that calls this package for soil truth, so the physics bench and the decision bench share one soil.
-- **3D replay, M10 phase 4:** generated tomato plants. Phases 1 to 3 are done.
+- **3D replay, M10:** completed (`docs/RENDERING_RD.md`, `docs/RENDERING_MASTER_PLAN.md`; photoreal terrain, botanical tomato plants, pause/speed-coupled wind & particles, and Rover V3 model).
 
 ## 8. Hardware and product
 
-- **Build and bench-test rover v2** ([hardware/rover-v2/DESIGN.md](../hardware/rover-v2/DESIGN.md)). These are the design's open questions:
-  - soil strength;
-  - how often each cleaning level is needed;
-  - the reference block for bias calibration;
-  - positioning along the row without RTK;
-  - rocker stiffness;
-  - canopy clearance.
+- **Validate and build AgriRover V3** ([hardware/rover-v3/DESIGN.md](../hardware/rover-v3/DESIGN.md), superseding the `rover-v2` concept illustration). Complete mandatory S0–S3 pre-fabrication gates before cutting metal:
+  - S0 soil-bin test (real dry-crust cone resistance in MPa, wet-clay pull-out force, 1,000+ wiper strokes);
+  - S1 full CAD & FEA (FreeCAD/SolidWorks GD&T, weld symbols, 3g bump fatigue);
+  - S2 electrical & thermal bench (dual-pole E-stop break under stall, regen clamp, 50°C soak, isolated RS485);
+  - S3 field canopy check (`672 mm` tower clearance in staked tomato rows, plus positioning without RTK and reference block calibration).
 - **Phase 3:** cameras and disease detection, evaluated on real images labelled by experts.
 - **Survey as a service**, as Rogo sells soil coring. Keep the bill of materials low. Mineral (Alphabet) and Small Robot Company both shut down on hardware economics (research.md §3.7), so prove the water saved per hectare in simulation, then in one field, before scaling.
 

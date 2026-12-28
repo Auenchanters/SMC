@@ -17,10 +17,16 @@ ADVISOR = "ai_agronomist/write_debrief.py"
 CLI = "src/agrisim/cli.py"
 
 
-def run_cmd(cmd: list[str], description: str) -> str | None:
+def run_cmd(cmd: list[str], description: str, timeout: int = 600) -> str | None:
     """Run a command to completion and return its stdout, or None if it failed."""
     print(f"\n[Step] {description}...")
-    process = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+    try:
+        process = subprocess.run(
+            cmd, capture_output=True, text=True, encoding="utf-8", timeout=timeout
+        )
+    except subprocess.TimeoutExpired:
+        print(f"Error during {description}: timed out after {timeout} s")
+        return None
     if process.returncode != 0:
         print(f"Error during {description}:\n{process.stderr}")
         return None

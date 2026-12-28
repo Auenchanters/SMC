@@ -1,0 +1,59 @@
+:root {
+  color-scheme: dark;
+  --ground: #202124;
+  --ground-2: #292a2e;
+  --surface: #323337;
+  --hover: #404146;
+  --selected: #4a4c52;
+  --well: #18191c;
+  --line: #101113;
+  --line-2: #44454b;
+  --ink: #f0f0f2;
+  --ink-2: #c5c6cc;
+  --ink-3: #a4a6b0;
+  --dry: #f0be8f;
+  --bad: #ffa9a5;
+  --sans: "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, monospace;
+  --shadow: 0,0,0;
+  --in: ease-out;
+  --t-fast: 100ms;
+  --t-move: 160ms;
+  --t-enter: 200ms;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --ground: #edeef0;
+  --ground-2: #e2e3e6;
+  --surface: #f7f8f9;
+  --hover: #dbdce1;
+  --selected: #c9cbd2;
+  --well: #fcfcfd;
+  --line: #b8bac1;
+  --line-2: #c6c8d0;
+  --ink: #1c1d20;
+  --ink-2: #383942;
+  --ink-3: #555862;
+  --dry: #864307;
+  --bad: #962822;
+}
+* { box-sizing: border-box; scrollbar-color: var(--selected) transparent; scrollbar-width: thin }
+[hidden] { display: none !important }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 13px/1.45 var(--sans); font-variant-numeric: tabular-nums }
+h1,h2,h3,p,figure,dl,dd { margin: 0 }
+button,input,select { font: inherit; color: inherit; min-width: 0; accent-color: var(--ink) }
+input:not([type=range],[type=checkbox]),select { background: var(--well); border: 1px solid var(--line-2); border-radius: 4px; padding: 0 8px; height: 32px }
+input::placeholder { color: var(--ink-3); opacity: 1 }
+a { color: inherit; text-underline-offset: 3px }
+button, .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; background: var(--surface); color: var(--ink-2); border: 1px solid transparent; border-radius: 4px; padding: 5px 9px; line-height: 1.4; font-weight: 500; text-decoration: none; cursor: pointer; white-space: nowrap }
+button:hover:not(:disabled), .btn:hover, select:hover { background-color: var(--hover); color: var(--ink) }
+button[aria-pressed=true],button:active:not(:disabled) { background: var(--selected); color: var(--ink) }
+button:disabled { cursor: default; opacity: .52 }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px }
+.ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none }
+.small,.dim,small { color: var(--ink-3); font-size: 12px; line-height: 1.45 }
+.num { font: 12px/1.45 var(--mono) }
+.sp { flex: 1 }
+@media (prefers-reduced-motion: reduce) {
+  *,*::before,*::after { animation: none !important; transition: none !important; scroll-behavior: auto !important }
+}

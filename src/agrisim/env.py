@@ -5,7 +5,9 @@ truth (`self._truth_grid`). Observations are built from probe readings only, by 
 function the learned policy uses inside `run_survey`.
 """
 
+import hashlib
 import json
+import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -225,29 +227,75 @@ def train(
     fns: list[Callable[[], gym.Env[Any, Any]]] = [make] * n_envs
     # Windows has no fork: subprocess envs must use spawn.
     venv: VecEnv = SubprocVecEnv(fns, start_method="spawn") if n_envs > 1 else DummyVecEnv(fns)
-    venv.seed(seed)
-    model = MaskablePPO(
-        "MlpPolicy",
-        venv,
-        n_steps=max(64, 1024 // n_envs),
-        batch_size=64,
-        ent_coef=0.01,
-        policy_kwargs={
-            "features_extractor_class": SmallCNN,
-            "features_extractor_kwargs": {"features_dim": 128},
-            "net_arch": {"pi": [256], "vf": [256]},
-        },
-        seed=seed,
-        device="cpu",
-        verbose=1,
-    )
-    model.learn(total_timesteps=timesteps)
-    venv.close()
+    try:
+        venv.seed(seed)
+        model = MaskablePPO(
+            "MlpPolicy",
+            venv,
+            n_steps=max(64, 1024 // n_envs),
+            batch_size=64,
+            ent_coef=0.01,
+            policy_kwargs={
+                "features_extractor_class": SmallCNN,
+                "features_extractor_kwargs": {"features_dim": 128},
+                "net_arch": {"pi": [256], "vf": [256]},
+            },
+            seed=seed,
+            device="cpu",
+            verbose=1,
+        )
+        model.learn(total_timesteps=timesteps)
+    finally:
+        venv.close()
     path = out / "model.zip"
     model.save(path)
+    _write_model_sha256(path)
     meta = {"timesteps": timesteps, "seed": seed, "budget": budget, "n_envs": n_envs}
     (out / "train_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     return path
+
+
+_MAX_MODEL_UNCOMPRESSED_BYTES = 256 * 1024 * 1024  # 256 MiB zip-bomb ceiling
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _write_model_sha256(path: Path) -> Path:
+    digest_path = path.with_name(path.name + ".sha256")
+    digest_path.write_text(f"{_sha256_file(path)}  {path.name}\n", encoding="utf-8")
+    return digest_path
+
+
+def _validate_model_zip(path: Path) -> None:
+    """Reject corrupt/unsafe zips and check optional <model>.sha256 before loading."""
+    if not path.is_file():
+        raise ValueError(f"model file does not exist: {path}")
+    digest_path = path.with_name(path.name + ".sha256")
+    if digest_path.is_file():
+        expected = digest_path.read_text(encoding="utf-8").strip().split()[0].lower()
+        actual = _sha256_file(path)
+        if actual != expected:
+            raise ValueError(
+                f"model integrity check failed for {path}: expected sha256 {expected}, got {actual}"
+            )
+    try:
+        with zipfile.ZipFile(path, "r") as zf:
+            total = 0
+            for info in zf.infolist():
+                member = info.filename
+                if member.startswith(("/", "\\")) or ".." in Path(member).parts:
+                    raise ValueError(f"unsafe archive entry in {path}: {member!r}")
+                total += info.file_size
+                if total > _MAX_MODEL_UNCOMPRESSED_BYTES:
+                    raise ValueError(f"model archive exceeds uncompressed size limit: {path}")
+    except zipfile.BadZipFile as exc:
+        raise ValueError(f"{path} is not a MaskablePPO model.zip ({exc})") from None
 
 
 @dataclass(frozen=True, eq=False)
@@ -260,6 +308,7 @@ class LearnedPolicy:
     @classmethod
     def load(cls, path: Path, cfg: SimConfig) -> "LearnedPolicy":
         """Load and check the model fits this config's field before any run starts."""
+        _validate_model_zip(path)
         try:
             model = MaskablePPO.load(path, device="cpu")
         except Exception as exc:  # zip, pickle and torch errors all mean "not a model"

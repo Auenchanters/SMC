@@ -25,3 +25,6 @@ benchmarks_output/
 
 # Mission packages written by ai_agronomist/run_mission.py (saved examples live in examples/):
 mission_packages/
+
+# Local export/PDF scratch output (keeps repo-wide `ruff check .` clean):
+output/

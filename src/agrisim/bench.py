@@ -4,7 +4,9 @@ import csv
 import dataclasses
 import math
 import multiprocessing
+import os
 import sys
+from collections import Counter
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
@@ -115,6 +117,9 @@ def full_speed() -> bool:
         return False
 
 
+MAX_SEEDS = 10_000
+
+
 def run_benchmark(
     cfg: SimConfig,
     seeds: Sequence[int],
@@ -128,9 +133,28 @@ def run_benchmark(
     jobs = [(cfg, s, name, budget, model) for name in strategies for s in seeds]
     if workers <= 1:
         return [bench_one(j) for j in jobs]
-    ctx = multiprocessing.get_context("spawn")  # same behaviour on Windows and Linux
-    with ProcessPoolExecutor(max_workers=workers, mp_context=ctx, initializer=full_speed) as pool:
-        return list(pool.map(bench_one, jobs))
+    # Avoid BLAS/OpenMP/torch thread oversubscription across spawned worker processes.
+    vars_ = (
+        "OMP_NUM_THREADS",
+        "OPENBLAS_NUM_THREADS",
+        "MKL_NUM_THREADS",
+        "NUMEXPR_NUM_THREADS",
+    )
+    old = {k: os.environ.get(k) for k in vars_}
+    for k in vars_:
+        os.environ[k] = "1"
+    try:
+        ctx = multiprocessing.get_context("spawn")  # same behaviour on Windows and Linux
+        with ProcessPoolExecutor(
+            max_workers=workers, mp_context=ctx, initializer=full_speed
+        ) as pool:
+            return list(pool.map(bench_one, jobs))
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
 
 def mean_ci95(values: Sequence[float]) -> tuple[float, float, int]:
@@ -155,13 +179,20 @@ def write_results(rows: Sequence[BenchRow], out_dir: Path) -> None:
 
 
 def summary_markdown(rows: Sequence[BenchRow], title: str) -> str:
+    if not rows:
+        return f"# {title}\n\nNo benchmark rows.\n"
     strategies = list(dict.fromkeys(r.strategy for r in rows))
     seeds = sorted({r.seed for r in rows})
     budgets = sorted({r.budget for r in rows})
+    seed_span = (
+        f"{seeds[0]}-{seeds[-1]}"
+        if len(seeds) == seeds[-1] - seeds[0] + 1
+        else ",".join(str(s) for s in seeds[:10]) + ("..." if len(seeds) > 10 else "")
+    )
     lines = [
         f"# {title}",
         "",
-        f"Seeds: {len(seeds)} ({seeds[0]}-{seeds[-1]}); probe budget: {budgets}. "
+        f"Seeds: {len(seeds)} ({seed_span}); probe budget: {budgets}. "
         "Each cell is mean +/- 95% t-interval half-width over seeds (n shown when some values "
         "are undefined). Soil and probe parameters are placeholders until calibrated, so these "
         "numbers compare strategies inside the simulator only.",
@@ -192,15 +223,21 @@ def parse_seeds(text: str) -> list[int]:
     """
     seeds: list[int] = []
     for part in text.split(","):
-        lo, _, hi = part.strip().partition("-")
+        token = part.strip()
+        lo, sep, hi = token.partition("-")
+        if sep and not hi.strip():
+            raise ValueError(f"bad seed range {token!r}; use e.g. 0-49 or 1,5,9")
         try:
-            a, b = int(lo), int(hi or lo)
+            a, b = int(lo), int(hi) if sep else int(lo)
         except ValueError:
-            raise ValueError(f"bad seed range {part.strip()!r}; use e.g. 0-49 or 1,5,9") from None
+            raise ValueError(f"bad seed range {token!r}; use e.g. 0-49 or 1,5,9") from None
         if a < 0 or b < a:
-            raise ValueError(f"bad seed range {part.strip()!r}; use e.g. 0-49 or 1,5,9")
+            raise ValueError(f"bad seed range {token!r}; use e.g. 0-49 or 1,5,9")
+        if len(seeds) + (b - a + 1) > MAX_SEEDS:
+            raise ValueError(f"seed list exceeds maximum of {MAX_SEEDS:,} seeds")
         seeds += range(a, b + 1)
-    repeated = sorted({s for s in seeds if seeds.count(s) > 1})
+    counts = Counter(seeds)
+    repeated = sorted(s for s, c in counts.items() if c > 1)
     if repeated:  # a seed run twice would be counted twice in the mean and interval
         raise ValueError(f"seed(s) {repeated} listed more than once in {text!r}")
     return seeds

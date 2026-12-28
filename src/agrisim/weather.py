@@ -81,10 +81,11 @@ def water_balance(
     psi_f = psi_s / 100 * (2 * b + 3) / (2 * b + 6)  # wetting-front suction, m (Rawls et al.)
     capacity = ks * p.crust_factor * (1 + psi_f * np.maximum(ts - v, 0.0) / depth)
     v = np.minimum(v + np.minimum(supply_mm_per_h, capacity) * dt_h / layer_mm, ts)
-    # 2. drainage: d(theta)/dt = -a theta^n has the closed form below
+    # 2. drainage: d(theta)/dt = -a theta^n factored to avoid overflow for large b
     n = 2 * b + 3
     a = ks / layer_mm / ts**n
-    v = (np.maximum(v, 1e-6) ** (1 - n) + (n - 1) * a * dt_h) ** (1 / (1 - n))
+    v0 = np.maximum(v, 1e-6)
+    v = v0 * (1.0 + (n - 1) * a * dt_h * v0 ** (n - 1)) ** (1.0 / (1 - n))
     # 3. evapotranspiration
     stress = np.clip((v - wp) / ((1 - p.depletion_fraction) * (fc - wp)), 0.0, 1.0)
     v = v - p.crop_coefficient * et0_mm_per_h * stress * dt_h / layer_mm
@@ -117,9 +118,12 @@ def irrigation_rate(
     """Drip water arriving between t0 and t1, mm/h per cell (the mean over the step)."""
     if rows is None or not p.irrigation:
         return 0.0
+    span = t1 - t0
+    if span <= 0:
+        return 0.0
     total: FloatArray | float = 0.0
     for e in p.irrigation:
-        on = max(0.0, min(t1, e.start_s + e.duration_s) - max(t0, e.start_s)) / (t1 - t0)
+        on = max(0.0, min(t1, e.start_s + e.duration_s) - max(t0, e.start_s)) / span
         if on > 0:
             # one emitter's flow over its share of the strip; `_strip` averages 1 across it
             mean_rate = e.emitter_l_per_h / (e.emitter_spacing * 2 * e.strip_half_width)
@@ -253,8 +257,12 @@ def current_view(
     out, failed = [], []
     for i, r in enumerate(readings):
         if any(
-            q.valid and q.value is not None and math.hypot(q.x - r.x, q.y - r.y) < SUPERSEDE_RADIUS
-            for q in readings[i + 1 :]
+            q.valid
+            and q.value is not None
+            and q.t >= r.t
+            and math.hypot(q.x - r.x, q.y - r.y) < SUPERSEDE_RADIUS
+            for j, q in enumerate(readings)
+            if j != i
         ):
             continue
         if not r.valid or r.value is None:
