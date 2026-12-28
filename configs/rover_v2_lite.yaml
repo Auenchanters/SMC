@@ -1,0 +1,54 @@
+# Settings for the low-cost four-wheel prototype (hardware/rover-v2-lite/DESIGN.md).
+# Not a simulator scenario. tools/export_settings.py copies this to the rover as settings.json.
+# Every number here must be measured on the real rover before it is trusted.
+
+# Probe cycle. Travel is measured downward from the parked position.
+surface_mm: 150            # parked tips to level ground
+depth_mm: 60               # insertion depth
+low_mm: 20                 # how far below level the ground may be
+parked_mm: 10              # travel must read under this, with the top switch closed, to count as parked
+push_current_a: 12.0       # PLACEHOLDER: calibrate, motor current at a 175 N push
+retract_current_a: 18.0    # PLACEHOLDER: calibrate
+over_current_ms: 200       # above the limit this long: stop, even if the depth still changes
+no_move_ms: 500            # motor on but under 1 mm of travel for this long: stop
+move_timeout_ms: 15000
+approach_duty: 0.5         # PLACEHOLDER: calibrate
+insert_duty: 0.6           # PLACEHOLDER: calibrate
+retract_duty: -0.7         # PLACEHOLDER: calibrate
+retry_shift_m: 0.05        # after hard soil, try once more this far ahead
+
+# Soil probe
+probe_id: lite0
+soil_address: 1
+soil_baud: 9600            # PLACEHOLDER: check, some probes use 4800
+soil_first_register: 0     # PLACEHOLDER: check the seller's register table
+soil_moisture_index: 0     # which of the two registers is moisture
+vwc_per_count: 0.001       # PLACEHOLDER: calibrate against oven-dried samples
+vwc_offset: 0.0            # PLACEHOLDER: calibrate
+vwc_min: 0.0
+vwc_max: 0.6
+air_vwc_max: 0.05          # PLACEHOLDER: calibrate, a clean parked probe reads under this
+read_ms: 2000              # settling time at full depth
+soil_wait_ms: 1000         # longest wait for a reply
+
+# Driving
+cruise_mps: 0.5
+max_yaw_rate: 1.0          # rad/s
+arrive_m: 0.05
+track_m: 0.335             # PLACEHOLDER: calibrate, skid steering acts wider than the real track
+m_per_tick: 0.01728        # PLACEHOLDER: calibrate, pi x 0.165 m over 30 hall edges per turn
+cmd_per_mps: 1157.0        # PLACEHOLDER: calibrate, motor board command for 1 m/s
+left_sign: 1               # -1 if that side drives backwards
+right_sign: 1
+stuck_ms: 2000
+max_goto_m: 60.0
+
+# Safety
+link_timeout_ms: 500
+board_timeout_ms: 500
+min_volts: 34.5            # the motor firmware switches itself off near 33.7 V
+
+# Sensors
+reel_mm_per_turn: 60.0     # PLACEHOLDER: calibrate, string per reel turn; negative if it counts down
+gyro_sign: 1               # -1 if turning left reads negative
+amps_per_volt: 19.0        # PLACEHOLDER: calibrate, BTS7960 current sense
