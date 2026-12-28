@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement the software tasks (marked **[code]**). Tasks marked **[hands]** are done by the team. Steps use checkbox (`- [ ]`) syntax.
 
-**Goal:** Build a four-wheel rover for about ₹15,700 that completes a 60-probe soil-moisture survey on a 10 x 20 m plot.
+**Goal:** Build a four-wheel rover for about ₹16,400 that completes a 60-probe soil-moisture survey on a 10 x 20 m plot.
 
 **Architecture:** An ESP32 on the rover runs the probe, wheels, safety stops and logging. The laptop plans the route and sends commands over Wi-Fi. All decisions live in plain Python modules with no hardware calls, so they are tested on the laptop before touching a motor.
 
@@ -27,7 +27,7 @@
 - Spend nothing on a gate until the previous gate passes.
 - Usable push limit 175 N. Depth 60 mm. Tips park at 150 mm; 20 mm allowance for low ground.
 - Link timeout 500 ms. Mission ends at 34.5 V. Wheels locked unless the probe is parked.
-- Rover at most 650 mm tall and 550 mm wide; about 24.7 kg.
+- Rover at most 650 mm tall and 550 mm wide; about 31 kg with its guards.
 - Status words: `ok`, `failed_hard_soil`, `misread`, `dropped`.
 - SMC repo rules: no GPL code in the repo, no compiler, Windows PowerShell commands one per line, physical numbers only in `settings.yaml` (not in `configs/`, where `agrisim doctor` expects simulator scenarios only), commits authored by the human with **no AI attribution lines**.
 
@@ -253,7 +253,7 @@ def test_half_written_last_line_is_skipped():
 
 **Pass:** 95% reach depth in moist soil and 60% in dry; every failure has the right reason; motor stays touchable. **Fail:** buy the linear actuator and repeat.
 
-### Task 6 [hands]: Hoverboards and motors (starts the ₹9,500 stage)
+### Task 6 [hands]: Hoverboards and motors (starts the ₹10,100 stage)
 
 - [ ] **Before paying,** get photos of the opened board: one main circuit board, chip marked STM32F103 or GD32F103. Two of the same model. Spin each wheel by hand: smooth, no grinding.
 - [ ] Remove the lithium packs and take them to an e-waste collector.
@@ -264,12 +264,12 @@ def test_half_written_last_line_is_skipped():
 
 ### Task 7 [hands]: Frame and wiring
 
-- [ ] Measure the real wheels, probe unit and batteries, then draw the frame to DESIGN.md Sections 4 and 5: track 335, wheelbase 300, belly 150, axles 82 mm up.
+- [ ] Measure the real wheels, probe unit and batteries, then put their sizes in `model/model.mjs` and run `node hardware/rover-v2-lite/model/build.mjs`. It redraws the 3D model and stops if any part would hit another. Track 335, wheelbase 300, belly 150, axles 82 mm up.
 - [ ] Build the two rocker beams, using the hoverboards' own axle clamps, then the body and the front balance bar.
 - [ ] **Check the balance bar:** lift one front wheel 100 mm and lower it, 20 times. The pins must slide freely, never reach the end of a slot, and the body must not twist.
 - [ ] **Check the rocker:** put a 100 mm block under one wheel. All four wheels must still press on the ground, and the body must tilt about 10 degrees, not 19.
 - [ ] Wire to DESIGN.md Section 6. Check polarity with a meter before connecting any board. Fit both fuses and the kill plug.
-- [ ] **Weigh and balance:** about 24.7 kg, balancing within 15 mm of the probe. Add bricks if light.
+- [ ] **Weigh and balance:** about 31 kg, balancing within 15 mm of the probe. Over 34 kg, leave off the bull bar and skid plates. Never under 22.4 kg, or it cannot push the probe in.
 - [ ] **Lift test:** push the probe down onto a hard board at the 175 N limit. No wheel may leave the ground.
 
 ### Task 8 [code + hands]: Gate G2, hand-pushed survey

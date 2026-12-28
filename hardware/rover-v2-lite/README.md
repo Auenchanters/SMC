@@ -4,6 +4,16 @@ The low-cost four-wheel prototype. [DESIGN.md](DESIGN.md) says what it is and wh
 
 **Status:** the software is tested on a laptop with a pretend rover. It has never run on an ESP32 or moved a real motor. Every number marked `PLACEHOLDER` in [the settings](settings.yaml) must be measured first.
 
+## See it in 3D
+
+Open [model/rover-3d.html](model/rover-3d.html) in Edge or Chrome: turn it, drive it over bumps, watch it probe, take it apart. [model/rover.glb](model/rover.glb) is the same model for Blender or Windows 3D Viewer, without the paint and mud.
+
+Both come from [model/model.mjs](model/model.mjs). After changing a size, rebuild them; the build stops if parts would hit each other, or if the rover gets too tall, too wide or unbalanced:
+
+```powershell
+node hardware/rover-v2-lite/model/build.mjs
+```
+
 ## Try it without a rover
 
 ```powershell

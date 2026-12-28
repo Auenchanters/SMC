@@ -4,6 +4,8 @@ Written 2026-12-28. Status: **four wheels chosen by the owner on 2026-12-28. No 
 
 Parent design: `hardware/rover-v2/` in [apchow/SMC](https://github.com/apchow/SMC). The production design is now [`hardware/rover-v3/`](../rover-v3/DESIGN.md) (34 kg, about $3,145 in parts); this is the cheap prototype to learn from first, not a replacement for it. Not chosen: [the three-wheel version](DESIGN-three-wheel.md). Numbers marked [A] are assumptions to check on the bench.
 
+**See it in 3D:** open [model/rover-3d.html](model/rover-3d.html) in a browser. It is drawn to scale from [model/model.mjs](model/model.mjs), which also computes the weight and balance below.
+
 ## 1. Intent
 
 Build the cheapest rover that can drive between tomato beds on uneven ground, push a real probe into real soil, and send readings the existing software accepts.
@@ -19,7 +21,7 @@ Build the cheapest rover that can drive between tomato beds on uneven ground, pu
 | Small demo kit | about $266 | Too light: 3 to 5 kg [A] pushes 23 to 39 N; moist soil needs 42 N |
 | v2 with features removed | roughly ₹1 to 1.5 lakh (guess) | Closest to v2, but the money proves nothing extra |
 | Three wheels, one hoverboard | about ₹12,000 | Stops at 10 to 20 mm clods; needs raked lanes |
-| **Four wheels, two hoverboards (chosen)** | **about ₹15,700** | Handles uneven ground; needs the rocker frame |
+| **Four wheels, two hoverboards (chosen)** | **about ₹16,400** | Handles uneven ground; needs the rocker frame |
 
 The first four-wheel estimate was ₹23,000. The savings found for the three-wheel version that do not depend on wheel count are now included here.
 
@@ -43,8 +45,8 @@ The first four-wheel estimate was ₹23,000. The savings found for the three-whe
 
 | | v2 | v2-lite |
 |---|---|---|
-| Mass | 22.4 kg | about 24.7 kg [A]; top up with bricks if lighter |
-| Usable push, probe centred | 175 N | 175 N with the balance point within 15 mm of the probe |
+| Mass | 22.4 kg | **about 31 kg [A]**, of which the guards are about 4 kg. The earlier 24.7 kg guessed the frame too light. A two-person lift |
+| Usable push, probe centred | 175 N | about 240 N at 31 kg; the motor is still cut at 175 N |
 | Push needed at 60 mm, moist / dry | 42 / 106 N | same |
 | Wheel diameter | 216 mm, air-filled | 165 mm, solid (216 mm if an off-road model turns up) |
 | Step it can climb | 54 mm | about 41 mm |
@@ -72,10 +74,11 @@ Window mechanism: a [comparable motor](https://www.robotshop.com/products/power-
 ```
 
 - **Rocker:** one steel beam per side carries two wheels and pivots on an M12 bolt in line with the probe. A flat bar across the front, pivoted at its centre, joins both beams and keeps the body at their average angle.
-- **Balance-bar joints: pins in slots, not rod-end links.** The V3 audit found that V2's links had to stretch about 8 mm when one wheel climbs a 100 mm step, so they would bind or bend. Instead, weld a 5 mm plate to each beam, 125 mm ahead of its pivot, with a slot running front to back. A smooth 10 mm pin on each end of the bar (240 mm apart) slides in it.
-  - Slot at least 26 mm long, for 8 mm of slide each way. At 15 degrees of beam tilt the pin slides 4.3 mm.
-  - Leave 6 mm of free movement along the pin each way. It needs 4.4 mm.
-  - Rubber stops on the body at 15 degrees. Grease the slots, and check them for wear after every field day.
+- **Balance-bar joints: pins in slots, not rod-end links.** The V3 audit found that V2's links had to stretch about 8 mm when one wheel climbs a 100 mm step, so they would bind or bend. A smooth 10 mm pin on each end of the bar slides in a slot on the end of each beam instead.
+  - **Put the bar at the same height as the rocker pivots (180 mm), across the front, 200 mm ahead of them.** Height matters more than anything else here: at that height the pins slide 4.5 mm each way. Above the front box, where it was first drawn, they would slide 34 mm and jam.
+  - Slot 26 mm long. Leave 9 mm of free movement along each pin; it needs 7.4 mm.
+  - Rubber stops at 12 degrees. A 100 mm step uses 9.8. Grease the slots, and check them for wear after every field day.
+- **Guards:** a 19 mm tube roll cage protects the tall probe rail, a 22 mm bull bar takes knocks before the wheels and balance bar do, and 3 mm skid plates cover the bottom of both boxes. The cage also braces the rail against the push.
 - **Balance:** stand the rover on a pipe under the probe line and move batteries or bricks until it balances within 15 mm.
 - **Probe travel:** tips park at 150 mm, level with the belly, and go to 60 mm deep, plus 20 mm for low ground.
 - **Stripper foot:** a plate with a 3 mm rubber wiper, held at the rod tips by two light springs. A microswitch closes when it meets the soil. At least 60 mm of rod must stay exposed below the compressed foot.
@@ -129,15 +132,16 @@ Quoted prices are web listings seen on 2026-12-28; recheck before buying.
 | 8 | 12 to 5 V converter | 100 | Estimate |
 | 9 | ST-Link programmer | 250 | Estimate |
 | 10 | Kill plug, cord, fuses | 250 | Estimate |
-| 11 | Steel, bolts, bearings, slotted plates and pins, drawer slide, welding | 2,500 | Estimate |
-| 12 | Wire, connectors, lunchbox enclosure | 400 | Estimate |
-| 13 | Stripper foot and two microswitches | 100 | Estimate |
-| 14 | 12 V battery charger | 350 | Estimate |
-| | **Subtotal** | **13,076** | 5,150 of it is estimates |
-| | Contingency, 20% | 2,615 | |
-| | **Total** | **15,691** | |
+| 11 | Steel, bolts, bearings, slotted ends and pins, drawer slide, welding | 2,500 | Estimate |
+| 12 | Roll cage, bull bar, skid plates: tube, plate and welding | 600 | Estimate |
+| 13 | Wire, connectors, lunchbox enclosure | 400 | Estimate |
+| 14 | Stripper foot and two microswitches | 100 | Estimate |
+| 15 | 12 V battery charger | 350 | Estimate |
+| | **Subtotal** | **13,676** | 5,750 of it is estimates |
+| | Contingency, 20% | 2,735 | |
+| | **Total** | **16,411** | |
 
-- **If the window mechanism fails its test:** a [linear actuator](https://zbotic.in/product/stroke-length-dc12v-300mm-12mm-350n-putter-electric-linear-actuator/) adds 3,476, for a total of about ₹19,900.
+- **If the window mechanism fails its test:** a [linear actuator](https://zbotic.in/product/stroke-length-dc12v-300mm-12mm-350n-putter-electric-linear-actuator/) adds 3,476, for a total of about ₹20,600.
 - **If no suitable hoverboards turn up:** new wheels and controllers add about 9,400 before contingency. Confirm the controllers support reverse; the rover cannot turn without it.
 
 ## 9. Main risks
