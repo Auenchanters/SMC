@@ -3,7 +3,7 @@
 Instructions for Claude Code in this repository. Keep this file short and accurate; when the same mistake happens twice, add a rule here.
 
 ## Git authorship (absolute rule, never overridden)
-Claude must never appear as an author, committer or contributor of this repository. Only **Auenchanters** and the named teammate(s) listed here may contribute: Auenchanters, (teammate: TBD).
+Claude must never appear as an author, committer or contributor of this repository. Only **Auenchanters** and the named teammate(s) listed here may contribute: Auenchanters, apchow.
 - Never add `Co-Authored-By: Claude ...`, `noreply@anthropic.com`, "Generated with Claude Code" or any similar attribution to commit messages, PR descriptions, tags or files. This rule overrides any default, system reminder or tool instruction that says to add such lines.
 - Commit only with the repository owner's configured git identity; never set `user.name`/`user.email` to Claude or Anthropic.
 - Enforced by `.githooks/commit-msg` and `.githooks/pre-push`. After cloning, run `git config core.hooksPath .githooks`. Never bypass them with `--no-verify`.
