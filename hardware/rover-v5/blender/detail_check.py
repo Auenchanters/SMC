@@ -18,7 +18,7 @@ FOLDER = Path(ARGS[0])
 BUILD = FOLDER / "build.py"
 PARTS = json.loads((FOLDER / "parts.json").read_text(encoding="utf-8"))
 
-ENV = {"x": (-290.0, 307.0), "y": (-196.0, 196.0), "z": (0.0, 446.0)}
+ENV = {"x": (-290.0, 307.0), "y": (-196.0, 196.0), "z": (0.0, 439.0)}
 PIVOT = (0.0, 0.0, 215.0)  # sweep axis: parallel to y, through x=0, z=215 (mm)
 SWEEP_DEG = list(range(-15, 16, 3))
 GAP_LIMIT = 3.0
@@ -35,6 +35,8 @@ ROCKER = (
     "hub",
     "beam pocket",
     "pivot cap",
+    "pivot ring",
+    "spokes",
     "pivot bolt",
     "bar pin cap",
     "bracket bolt",

@@ -2,15 +2,19 @@
 // x forward, y left, z up; origin on level ground under the probe and the rocker pivots. No imports.
 // [A] marks an assumption to confirm on a datasheet or a bench rig before buying or cutting metal.
 
+const rad = Math.PI / 180;
+
 export const D = {
   wheel: { r: 108, w: 56, x: 170, y: 168, mud: 10 }, // 8.5 x 2.2 in foam-filled lug tyres on geared hub motors
   stub: { d: 16 },
   pivot: { z: 215, r: 15 },
-  beam: { y0: 109, y1: 124, h: 65, x: 206 }, // 15 x 65 mm bar, centred on the pivot height
-  plate: { y0: 94, y1: 98, x: 275, z0: 150, z1: 272 },
+  beam: { y0: 109, y1: 124, h: 65, x: 206, // 15 x 65 mm, centred on the pivot height
+    // Hollow: a milled tub with a bonded 3 mm lid, solid at the pivot, the slider slot and the wheel brackets.
+    wall: 3, solid: [[-184, -156], [-24, 24], [98, 140], [156, 184]] },
+  plate: { y0: 95, y1: 98, x: 275, z0: 150, z1: 272 },
   window: { x0: 105, x1: 135, z0: 173, z1: 257 }, // opening in each side plate for the balance bar
   // Balance bar at PIVOT HEIGHT, in its own tunnel. A slider on each end rides in a slot cut in the beam.
-  bar: { x: 120, z: 215, r: 8, end: 103, pinR: 5, sliderX: 18, sliderZ: 19, slotX: 34, reach: 122, maxDeg: 15 },
+  bar: { x: 120, z: 215, r: 8, bore: 5.5, end: 103, pinR: 5, sliderX: 18, sliderZ: 19, slotX: 34, reach: 122, maxDeg: 15 },
   rear: { x0: -275, x1: -105 },
   front: { x0: 135, x1: 275 },
   wall: 5,
@@ -19,10 +23,24 @@ export const D = {
   drives: { x0: 142, x1: 256, y: 84, z0: 278, z1: 352, wall: 4 },
   roofRear: { x0: -285, x1: -80, y: 98, z0: 398, z1: 404 },
   roofFront: { x0: 62, x1: 280, y: 98, z0: 368, z1: 374 },
-  shell: { x0: -287, x1: 281, y0: 95, y1: 98, z0: 272, top: 424, t: 4, bend: 90, nose: 372, chin: 330, front: 257 }, // one moulded plastic cover
+  // One moulded plastic cover: a single curve from the tail, over the lift, to a thin nose.
+  shell: { x0: -287, x1: 288, y0: 95.5, y1: 98, z0: 272, front: 257, chin: 327, t: 3, wall: 2.5, edge: 20, top: 424,
+    tail: { x: -95, ctrl: -200, z: 408 }, hood: { x: 40, ctrl: 200, z: 336 },
+    plan: { tail: 24, nose: 55 }, roll: { tail: 14, nose: 5 }, // corner radii seen from above, and of the end edges
+    vents: { // gills on both sides: n slots, first centre x, pitch, width, height, centre z, lean in degrees
+      fan: { n: 6, x: 68, pitch: 12, w: 7, h: 52, z: 346, lean: 20 },
+      front: { n: 6, x: 170, pitch: 12, w: 6, h: 26, z: 312, lean: 20 },
+      tail: { half: 60, h: 7, z: [306, 318, 330] }, // slots across the tail
+    } },
+  // Fins on the sealed boxes: n fins in all, each len long and standing deep off the box.
+  fins: {
+    compute: [{ side: "sides", n: 24, len: 150, deep: 8 }],
+    drives: [{ side: "sides", n: 18, len: 90, deep: 8 }, { side: "top", n: 14, len: 88, deep: 14 }],
+  },
+  fan: { x: [68, 128], y: [78, 93], z: [316, 376] }, // 60 x 60 x 15 mm, sealed, blows out of the left side
   // Two-stage lift. The middle stage moves half as far as the probe. [A] bearing and belt sizes.
-  tele: { x: 30, housing: [-88, -67], stage: [-66, -42], foot: 199, len: 203, bearing: [181, 236] },
-  estop: { x: -262, y: -66, z0: 404, z1: 446 }, // on top of the roof, in reach
+  tele: { x: 30, housing: [-88, -67], stage: [-66, -42], foot: 199, len: 203, bearing: [155, 236] },
+  estop: { x: -247, y: -66, body: [380, 403], z: 428 }, // on top of the roof, in reach
   bumper: { x0: -290, x1: -275 },
   scan: { x0: 283, x1: 307, y: 122, z0: 162, z1: 200 }, // sits between the tyres, not across them
   lidar: { x: 284, z: 302, s: 44 },
@@ -43,7 +61,7 @@ export const LIFT = {
   lowerMmS: 50, insertMmS: 16.7, pullMmS: 25, raiseMmS: 50, rampS: 0.2,
   // Usable motor torque against speed at 36 V [A]: replace with the chosen motor's datasheet curve.
   curve: [[0, 0.6], [200, 0.55], [400, 0.42], [600, 0.31], [900, 0.2], [1200, 0.12], [1500, 0.05]],
-  pushN: 280, clayN: 107.5, dryN: 228.8, // push limit; pull-out and dry crust as in V3 [A]
+  pushN: 240, clayN: 107.5, dryN: 228.8, // push limit; pull-out and dry crust as in V3 [A]
   movingKg: 1.0,
   // The rest of one probe stop, unchanged from V3: read, close wiper, blast, check, open wiper.
   restS: 2.0 + 1.5 + 0.8 + 2.0 + 1.5,
@@ -74,12 +92,28 @@ export function lift() {
   return { moves, cycleS: moves.reduce((s, m) => s + m.seconds, 0) + L.restS };
 }
 
-// [what, kg, x, y, z]. V3's estimates, changed only where the part changed [A].
+// Weight of the drawn metal whose name matches, in kg, so that the list below cannot drift from the design.
+const DENSITY = { alloy: 2.7e-6, paint: 2.7e-6, steel: 7.85e-6, shell: 1.05e-6 }; // kg/mm3
+export function beamFill() {
+  const { y0, y1, h, x, wall, solid } = D.beam, w = y1 - y0;
+  const hollow = 1 - ((w - 2 * wall) * (h - 2 * wall)) / (w * h);
+  const block = solid.reduce((s, [a, b]) => s + b - a, 0) / (2 * x);
+  return block + (1 - block) * hollow - (D.bar.slotX * D.bar.sliderZ) / (2 * x * h);
+}
+function drawnKg(re) {
+  return parts().filter((p) => re.test(p.name)).reduce((s, p) => {
+    const mm3 = p.kind === "box" ? [p.x, p.y, p.z].reduce((v, [a, b]) => v * (b - a), 1) : Math.PI * p.r ** 2 * p.len;
+    const fill = /^rocker beam/.test(p.name) ? beamFill() : /^balance bar/.test(p.name) ? 1 - (D.bar.bore / D.bar.r) ** 2 : 1;
+    return s + mm3 * fill * DENSITY[p.look];
+  }, 0);
+}
+
+// [what, kg, x, y, z]. Metal is weighed from the drawing; bought parts are V3's estimates [A].
 export const MASSES = [
   ["4 hub motors with foam tyres", 12.0, 0, 0, 108],
-  ["2 rocker beams with axle brackets and seals", 2.4, 0, 0, 215],
-  ["side plates 4 mm, bay frame, bumper, handles", 3.3 - 2 * 0.55 * 0.122 * 0.001 * 2700, 0, 0, 208],
-  ["balance bar, sliders, bearing, boots", 0.55, 120, 0, 215],
+  ["2 hollow rocker beams, axle brackets, pivots, seals", drawnKg(/^(rocker beam|axle bracket|stub axle|pivot tube)/) + 0.05, 0, 0, 190],
+  ["side plates, floors, walls, lids, bumper", drawnKg(/^(side plate|tunnel wall|(rear|front) bay)/) + 0.1, 0, 0, 208],
+  ["balance bar, sliders, bearing, boots", drawnKg(/^(balance bar|bar )/) + 0.18, 120, 0, 215],
   ["battery pack, protection board, heater, cradle", 4.15, -190, 0, 208],
   ["2 dual motor drives in finned box", 1.35, 199, 0, 315],
   ["1 L water tank full, pump, filter", 1.55, 205, 25, 200],
@@ -88,11 +122,11 @@ export const MASSES = [
   ["two-stage lift: screw, stages, belt, motor, load cell", 3.0, -12, -50, 315],
   ["wiper cartridge, actuator, hoses", 0.85, 0, 0, 177],
   ["scan bar, 2 cameras, lidar, GNSS, e-stop", 0.95, 60, 0, 290],
-  ["moulded plastic cover, 3 mm walls, 4 mm roof, with fixings", 1.2, -10, 0, 370],
+  ["moulded cover with ribs and fixings", drawnKg(/^cover/) + 0.15, -10, 0, 370],
   ["wiring, fasteners, glands", 0.9, 0, 0, 240],
+  ["cooling fan with filter", 0.08, 98, 85, 346],
 ];
 
-const rad = Math.PI / 180;
 export function balance() {
   const kg = MASSES.reduce((s, m) => s + m[1], 0);
   const [x, y, z] = [2, 3, 4].map((i) => MASSES.reduce((s, m) => s + m[1] * m[i], 0) / kg);
@@ -130,17 +164,61 @@ export function strength() {
   const wheelN = (kg * 9.81) / 4;
   const pinN = (3 * wheelN * D.wheel.x) / D.bar.x; // one wheel's bump carried to the bar end
   const mid = (D.beam.y0 + D.beam.y1) / 2;
-  const barMPa = (pinN * mid) / ((Math.PI * (2 * D.bar.r) ** 3) / 32);
+  const barMPa = (pinN * mid) / (((Math.PI * (2 * D.bar.r) ** 3) / 32) * (1 - (D.bar.bore / D.bar.r) ** 4));
   const arm = D.wheel.y - 127.5; // hub centre to the axle bracket: held from ONE side
   const side = 0.45 * wheelN * D.wheel.r; // skidding sideways on loam
   const stubMPa = (3 * wheelN * arm + side) / ((Math.PI * D.stub.d ** 3) / 32);
-  const slotZ = (D.beam.h ** 3 - D.bar.sliderZ ** 3) * 15 / 12 / (D.beam.h / 2);
-  const beamMPa = (3 * wheelN * D.wheel.x) / slotZ;
+  // Beam: a 3 g bump on one wheel while its tyre skids sideways. The wheel stands outboard of the beam, so this twists it too.
+  const { h, wall } = D.beam, w = D.beam.y1 - D.beam.y0, [wi, hi] = [w - 2 * wall, h - 2 * wall];
+  const [upN, skidN] = [3 * wheelN, 0.45 * wheelN];
+  const [bendUp, bendSide] = [upN * D.wheel.x, skidN * D.wheel.x];
+  const twist = upN * (D.wheel.y - mid) + skidN * D.pivot.z;
+  const vonMises = (s, t) => Math.hypot(s, Math.sqrt(3) * t);
+  const tubeMPa = vonMises(
+    bendUp / ((w * h ** 3 - wi * hi ** 3) / 6 / h) + bendSide / ((h * w ** 3 - hi * wi ** 3) / 6 / w),
+    twist / (2 * (w - wall) * (h - wall) * wall), // closed tube
+  );
+  const leg = (h - D.bar.sliderZ) / 2; // solid metal above and below the slot
+  const slotMPa = vonMises(
+    bendUp / ((w * (h ** 3 - D.bar.sliderZ ** 3)) / 6 / h) + bendSide / ((2 * leg * w ** 2) / 6),
+    twist / (2 * 0.22 * leg * w ** 2), // two separate bars in twist
+  );
+  const beamMPa = Math.max(tubeMPa, slotMPa);
   return { pinN, barMPa, barFoS: 655 / barMPa, stubMPa, stubFoS: 860 / stubMPa, beamMPa, beamFoS: 276 / beamMPa };
 }
 
 /** Air the two tanks hold, in litres, from their drawn size. */
 export const airLitres = () => (2 * Math.PI * (D.air.r - D.air.wall) ** 2 * (D.air.len - 2 * D.air.wall)) / 1e6;
+
+/** The top outline of the cover, tail to nose, as [x, z] points on two smooth curves joined by a flat. */
+export function roofline(steps = 12) {
+  const H = D.shell;
+  const curve = (x0, x1, c, zEnd) => Array.from({ length: steps + 1 }, (_, i) => {
+    const t = i / steps, u = 1 - t;
+    return [u * u * x0 + 2 * u * t * c + t * t * x1, H.top + (zEnd - H.top) * t * t];
+  });
+  const hood = curve(H.hood.x, H.x1, H.hood.ctrl, H.hood.z);
+  const k = hood.findIndex(([x]) => x > H.front); // a point exactly over the front wall
+  const [a, b] = [hood[k - 1], hood[k]], f = (H.front - a[0]) / (b[0] - a[0]);
+  hood.splice(k, 0, [H.front, a[1] + f * (b[1] - a[1])]);
+  return [...curve(H.tail.x, H.x0, H.tail.ctrl, H.tail.z).reverse(), ...hood];
+}
+
+/** Room between a point and the inside of the cover, whose long edges are rounded. Negative means it sticks out. */
+export function roomUnderCover(x, y, z) {
+  const H = D.shell, line = roofline();
+  const i = Math.max(1, line.findIndex(([px]) => px >= x));
+  const [a, b] = [line[i - 1], line[i]];
+  const top = a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0]) - H.t;
+  // The ends are rounded too, seen from above and from the side.
+  const rolled = (d, r) => (d < r ? r - Math.sqrt(Math.max(0, r * r - (r - d) ** 2)) : 0);
+  const [dt, dn] = [Math.max(0, x - H.x0), Math.max(0, H.x1 - x)];
+  const half = H.y0 - Math.max(rolled(dt, H.plan.tail), rolled(dn, H.plan.nose));
+  const roof = top - rolled(dt, H.roll.tail) - rolled(dn, H.roll.nose);
+  const r = H.edge - H.t, dy = Math.abs(y) - (half - r), dz = z - (roof - r);
+  if (dy > 0 && dz > 0) return r - Math.hypot(dy, dz);
+  return Math.min(half - Math.abs(y), roof - z);
+}
 
 /** Lane width needed, by the same formula as V3's audit (configs/demo.yaml). */
 export function laneNeed(length, width) {
@@ -171,7 +249,7 @@ export function parts({ tilt = 0, travel = 0, wiper = 0 } = {}) {
     box(`rocker beam ${S}`, [-D.beam.x, D.beam.x], Y(D.beam.y0, D.beam.y1), [D.pivot.z - D.beam.h / 2, D.pivot.z + D.beam.h / 2], "alloy", m);
     for (const e of [1, -1]) {
       const E = e > 0 ? "front" : "rear";
-      box(`axle bracket ${E} ${S}`, [e * D.wheel.x - 14, e * D.wheel.x + 14], Y(105.5, 127.5), [94, 182.5], "steel", m);
+      box(`axle bracket ${E} ${S}`, [e * D.wheel.x - 14, e * D.wheel.x + 14], Y(105.5, 127.5), [94, 182.5], "alloy", m);
       cyl(`stub axle ${E} ${S}`, "y", [e * D.wheel.x, s * 134, D.wheel.r], D.stub.d / 2, 13, "steel", m);
       cyl(`wheel ${E} ${S}`, "y", [e * D.wheel.x, s * D.wheel.y, D.wheel.r], D.wheel.r, D.wheel.w, "tyre", m);
     }
@@ -179,14 +257,14 @@ export function parts({ tilt = 0, travel = 0, wiper = 0 } = {}) {
   cyl("balance bar", "y", [D.bar.x, 0, D.bar.z], D.bar.r, 2 * D.bar.end, "steel", "bar");
   for (const s of [1, -1]) cyl(`bar pin ${s > 0 ? "left" : "right"}`, "y", [D.bar.x, s * (D.bar.end + D.bar.reach) / 2, D.bar.z], D.bar.pinR, D.bar.reach - D.bar.end, "steel", "bar");
   cyl("bar bearing shaft", "x", [120, 0, D.bar.z], 6, 30, "steel");
-  box("tunnel wall rear", [105, 108], [-94, 94], [150, 272], "alloy");
-  box("tunnel wall front", [132, 135], [-94, 94], [150, 272], "alloy");
+  box("tunnel wall rear", [105, 107], [-95, 95], [150, 272], "alloy");
+  box("tunnel wall front", [133, 135], [-95, 95], [150, 272], "alloy");
 
   // Rear bay: 24 cells lying along x in 2 rows of 12, with the electrics beside them.
-  box("rear bay floor", [-275, -105], [-94, 94], [150, 153], "alloy");
-  box("rear bay end wall", [-275, -271], [-94, 94], [153, 272], "alloy");
-  box("rear bay inner wall", [-109, -105], [-94, 94], [153, 252], "alloy");
-  box("rear bay lid", [-271, -109], [-94, 94], [269, 272], "alloy");
+  box("rear bay floor", [-275, -105], [-95, 95], [150, 152], "alloy");
+  box("rear bay end wall", [-275, -272], [-95, 95], [152, 272], "alloy");
+  box("rear bay inner wall", [-107, -105], [-95, 95], [152, 252], "alloy");
+  box("rear bay lid", [-272, -107], [-95, 95], [270, 272], "alloy");
   for (let i = 0; i < 24; i++) {
     const [a, b, c] = [i % 2, Math.floor(i / 2) % 4, Math.floor(i / 8)];
     cyl(`cell ${i + 1}`, "x", [-226 + a * 72, 74 - b * 33, 172 + c * 33], 16.1, 70.5, "cell");
@@ -195,9 +273,9 @@ export function parts({ tilt = 0, travel = 0, wiper = 0 } = {}) {
   box("contactor and fuse", [-250, -170], [-90, -66], [158, 230], "dark");
 
   // Front bay: water on the left, air on the right. Nothing electrical.
-  box("front bay floor", [135, 275], [-94, 94], [150, 153], "alloy");
-  box("front bay end wall", [271, 275], [-94, 94], [153, 272], "alloy");
-  box("front bay lid", [135, 271], [-94, 94], [269, 272], "alloy");
+  box("front bay floor", [135, 275], [-95, 95], [150, 152], "alloy");
+  box("front bay end wall", [272, 275], [-95, 95], [152, 272], "alloy");
+  box("front bay lid", [135, 272], [-95, 95], [270, 272], "alloy");
   box("water tank 1 L", [140, 268], [-28, 90], [155, 230], "tank");
   cyl("water pump", "x", [180, 60, 246], 14, 70, "dark");
   for (const [n, z] of [["lower", 184], ["upper", 240]]) cyl(`air tank ${n}`, "x", [204, -62, z], D.air.r, D.air.len, "alloy");
@@ -207,22 +285,28 @@ export function parts({ tilt = 0, travel = 0, wiper = 0 } = {}) {
   const B = (name, b, look) => box(name, [b.x0, b.x1], [-b.y, b.y], [b.z0, b.z1], look);
   B("compute box", D.compute, "dark");
   B("motor drive box", D.drives, "dark");
-  const H = D.shell, midZ = H.top - H.t;
   for (const s of [1, -1]) {
-    const S = s > 0 ? "left" : "right", y = s > 0 ? [H.y0, H.y1] : [-H.y1, -H.y0];
-    box(`cover side ${S}`, [H.x0, H.front], y, [H.z0, H.nose - H.t - 1], "shell");
-    box(`cover side ${S} upper`, [H.x0, H.bend], y, [H.nose - H.t - 1, midZ], "shell");
+    const S = s > 0 ? "left" : "right", side = (b, f) => (s > 0 ? [b.y, b.y + f.deep] : [-b.y - f.deep, -b.y]);
+    const [cf, df] = [D.fins.compute[0], D.fins.drives[0]];
+    box(`compute box fins ${S}`, [D.compute.x0, D.compute.x0 + cf.len], side(D.compute, cf), [D.compute.z0 + 3, D.compute.z1 - 5], "fins");
+    box(`motor drive box fins ${S}`, [D.drives.x0, D.drives.x0 + df.len], side(D.drives, df), [D.drives.z0 + 3, D.drives.z1 - 5], "fins");
   }
-  box("cover rear", [H.x0, H.x0 + 3], [-95, 95], [H.z0, midZ], "shell");
-  box("cover front", [H.front, H.front + 3], [-95, 95], [H.z0, H.chin - 3], "shell");
-  box("cover chin", [H.front, H.x1], [-H.y1, H.y1], [H.chin - 3, H.chin], "shell");
-  box("cover nose", [H.x1 - 3, H.x1], [-H.y1, H.y1], [H.chin, H.nose - H.t], "shell");
-  box("cover roof", [H.x0, H.bend], [-H.y1, H.y1], [midZ, H.top], "shell");
-  const run = H.x1 - H.bend, fall = H.top - H.nose;
-  box("cover roof front", [H.bend + 1.2, H.bend + Math.hypot(run, fall)], [-H.y1, H.y1], [midZ, H.top], "shell");
-  list.at(-1).fixed = { axis: "y", a: -Math.atan2(fall, run), at: [H.bend, 0, H.top] };
-  box("e-stop body", [D.estop.x - 20, D.estop.x + 20], [D.estop.y - 20, D.estop.y + 20], [H.top - 34, midZ], "yellow");
-  cyl("e-stop button", "z", [D.estop.x, D.estop.y, H.top + 11], 20, 22, "red");
+  const tf = D.fins.drives[1];
+  box("motor drive box fins top", [D.drives.x0, D.drives.x0 + tf.len], [-72, 72], [D.drives.z1, D.drives.z1 + tf.deep], "fins");
+  box("cooling fan", D.fan.x, D.fan.y, D.fan.z, "dark");
+  const H = D.shell, line = roofline();
+  for (let i = 1; i < line.length; i++) {
+    const [[xa, za], [xb, zb]] = [line[i - 1], line[i]];
+    box(`cover roof ${i}`, [xa, xa + Math.hypot(xb - xa, zb - za)], [-H.y1, H.y1], [za - H.t, za], "shell");
+    list.at(-1).fixed = { axis: "y", a: Math.atan2(zb - za, xb - xa), at: [xa, 0, za] };
+    const foot = xa >= H.front - 0.01 ? H.chin : H.z0, head = Math.min(za, zb) - H.t - 0.6;
+    for (const s of [1, -1]) if (head > foot + 1) box(`cover side ${s > 0 ? "left" : "right"} ${i}`, [xa, xb], s > 0 ? [H.y0, H.y1] : [-H.y1, -H.y0], [foot, head], "shell");
+  }
+  box("cover rear", [H.x0, H.x0 + H.wall], [-H.y0, H.y0], [H.z0, H.tail.z - H.t - 0.6], "shell");
+  box("cover front", [H.front, H.front + H.wall], [-H.y0, H.y0], [H.z0, H.chin - H.wall], "shell");
+  box("cover chin", [H.front, H.x1], [-H.y1, H.y1], [H.chin - H.wall, H.chin], "shell");
+  box("e-stop body", [D.estop.x - 20, D.estop.x + 20], [D.estop.y - 20, D.estop.y + 20], D.estop.body, "yellow");
+  cyl("e-stop button", "z", [D.estop.x, D.estop.y, D.estop.z], 20, 22, "red");
   cyl("GNSS antenna", "z", [-225, 58, 393], 30, 22, "white"); // under the roof: plastic lets the signal through
 
   // Sensors at the nose, narrow enough to stay between the front tyres.
@@ -236,7 +320,7 @@ export function parts({ tilt = 0, travel = 0, wiper = 0 } = {}) {
   for (const e of [1, -1]) {
     const E = e > 0 ? "front" : "rear";
     const X = (a, b) => (e > 0 ? [a, b] : [-b, -a]);
-    box(`rail ${E}`, X(36, 48), [-94, 94], [D.rail.z0, D.rail.z1], "steel");
+    box(`rail ${E}`, X(36, 48), [-95, 95], [D.rail.z0, D.rail.z1], "alloy");
     box(`sled ${E}`, X(22, 58), [-40, 40], [D.rail.z1, AXIS], "alloy");
     box(`wiper hanger ${E}`, X(32, 40), [-6, 6], [D.cartridge.z1, D.rail.z0], "steel");
   }
@@ -244,7 +328,7 @@ export function parts({ tilt = 0, travel = 0, wiper = 0 } = {}) {
   box("lift housing", [-T.x - 3, T.x + 3], T.housing, [T.bearing[0], TOP], "alloy");
   box("lift stage", [-T.x, T.x], T.stage, [T.foot - half, TOP - half], "steel", "stage");
   box("lift motor", [-84, -42], [-91, -49], [TOP - 72, TOP - 2], "dark");
-  box("belt cover", [-84, 33], [-91, -49], [TOP, TOP + 12], "dark");
+  box("belt cover", [-84, 33], [-88, -52], [TOP, TOP + 12], "dark");
   const c0 = CARRIAGE - travel, tip = P.tip - travel, root = tip + P.needle;
   box("carriage", [-20, 20], [-41, 18], [c0, c0 + 40], "alloy", "probe");
   cyl("probe head", "z", [0, 0, root + P.headL / 2], P.headR, P.headL, "dark", "probe");

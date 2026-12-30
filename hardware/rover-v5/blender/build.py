@@ -1,10 +1,12 @@
 """Build the detailed V5 rover in Blender from parts.json. The README gives the command."""
 
+import ctypes
 import json
 import math
 import random
 import sys
 import time
+from itertools import pairwise
 from pathlib import Path
 
 import bmesh
@@ -12,6 +14,25 @@ import bpy
 from mathutils import Matrix, Vector, noise
 
 STARTED = time.time()
+
+
+def full_speed():
+    """Windows slows programs without a window: a render took 6 minutes instead of 26 seconds."""
+    if sys.platform != "win32":
+        return
+    kernel = ctypes.windll.kernel32
+    kernel.GetCurrentProcess.restype = ctypes.c_void_p
+    kernel.SetProcessInformation.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        ctypes.c_ulong,
+    ]
+    off = (ctypes.c_ulong * 3)(1, 1, 0)  # version 1, control execution speed, throttling off
+    kernel.SetProcessInformation(kernel.GetCurrentProcess(), 4, off, ctypes.sizeof(off))
+
+
+full_speed()
 
 
 def say(*words):
@@ -59,10 +80,11 @@ def mat(name, rgb, metal=0.0, rough=0.5, coat=0.0, bump=0.0, scale=400.0, emit=0
     return m
 
 
+WHITE = (0.80, 0.82, 0.83)
 AMBER, GRAPH = (0.80, 0.30, 0.012), (0.022, 0.026, 0.031)
 L = dict(
     paint=mat("Frame graphite", GRAPH, 0.3, 0.42, 0.2, 0.15, 900),
-    shell=mat("Cover amber", AMBER, 0, 0.34, 0.6, 0.05, 700),
+    shell=mat("Cover cool white", WHITE, 0, 0.30, 0.7, 0.03, 700),
     alloy=mat("Machined alloy", (0.52, 0.55, 0.58), 1, 0.3, 0, 0.08, 1200),
     steel=mat("Steel", (0.42, 0.44, 0.46), 1, 0.24),
     tyre=mat("Tyre", (0.014, 0.014, 0.015), 0, 0.86, 0, 0.5, 260),
@@ -76,6 +98,8 @@ L = dict(
     red=mat("E-stop", (0.6, 0.008, 0.006), 0, 0.28, 0.5),
     glass=mat("Lens glass", (0.004, 0.005, 0.008), 0, 0.05, 1),
     light=mat("Status light", (0.35, 0.95, 0.5), 0, 0.3, 0, 0, 1, 2.2),
+    sill=mat("Satin graphite", (0.03, 0.034, 0.04), 0.2, 0.36, 0.4),
+    visor=mat("Gloss black", (0.006, 0.007, 0.009), 0, 0.08, 1),
     amber=mat("Accent", AMBER, 0, 0.35, 0.5),
 )
 
@@ -206,200 +230,256 @@ def wheel(p, g):
     bevel(t, 1.4 * K, 2)
     obs.append(t)
     f = s * hw
-    obs.append(
-        lathe(
-            "rim",
-            [
-                (61, s * -hw * 0.8),
-                (61, f - s * 3),
-                (58, f - s * 1),
-                (55, f - s * 3),
-                (53, f - s * 11),
-                (24, f - s * 7),
-                (22, f - s * 2),
-                (0.01, f - s * 2),
-            ],
-            "alloy",
-            g,
-        )
-    )
-    obs.append(
-        lathe(
-            "rim back",
-            [(61, -s * hw * 0.8), (55, -s * (hw - 8)), (0.01, -s * (hw - 8))],
-            "paint",
-            g,
-        )
-    )
-    obs.append(
-        lathe(
-            "ring",
-            [(56.6, f - s * 0.9), (56.6, f + s * 0.3), (59.4, f + s * 0.3), (59.4, f - s * 0.9)],
-            "amber",
-            g,
-        )
-    )
-    obs.append(cyl("hub cap", "y", (0, f - s * 2.6, 0), 17, 5, "paint", g))
-    for k in range(6):
-        a = k * math.pi / 3 + 0.3
-        obs.append(
-            cyl(
-                "wheel bolt",
-                "y",
-                (39 * math.cos(a), f - s * 7.5, 39 * math.sin(a)),
-                4,
-                5,
-                "steel",
-                g,
-                6,
-                soft=0.4,
-            )
-        )
-        a += math.pi / 6
-        obs.append(
-            cyl(
-                "hub pocket",
-                "y",
-                (39 * math.cos(a), f - s * 9.2, 39 * math.sin(a)),
-                8,
-                2,
-                "paint",
-                g,
-                28,
-                soft=0.3,
-            )
-        )
+    dish = [(61, -f * 0.8), (61, f - s * 2), (59, f - s * 0.8), (56, f - s * 2.5)]
+    dish += [(54, f - s * 13), (20, f - s * 11), (0.01, f - s * 11)]
+    obs.append(lathe("rim", dish, "sill", g))
+    back = [(61, -f * 0.8), (55, -s * (hw - 8)), (0.01, -s * (hw - 8))]
+    obs.append(lathe("rim back", back, "paint", g))
+    ring = [(57.2, f - s * 0.9), (57.2, f + s * 0.2), (59.2, f + s * 0.2), (59.2, f - s * 0.9)]
+    obs.append(lathe("ring", ring, "amber", g))
+    bm = bmesh.new()
+    for k in range(5):  # five pairs of machined spokes
+        for lean in (-1, 1):
+            a = 2 * math.pi * k / 5
+            v = bmesh.ops.create_cube(bm, size=1)["verts"]
+            for q in v:  # narrower at the rim, and sloping in towards the hub
+                q.co.z *= 1.0 if q.co.x < 0 else 0.7
+                q.co.y += -s * 0.25 if q.co.x < 0 else 0
+            m = Matrix.Rotation(-a - lean * 0.17, 4, "Y") @ Matrix.Translation((35 * K, 0, 0))
+            m = Matrix.Translation((0, (f - s * 6.5) * K, 0)) @ m
+            bmesh.ops.transform(bm, matrix=m @ Matrix.Diagonal((41 * K, 6 * K, 7 * K, 1)), verts=v)
+    me = bpy.data.meshes.new("spokes")
+    bm.to_mesh(me)
+    bm.free()
+    spokes = put(bpy.data.objects.new("spokes", me), "alloy", g)
+    bevel(spokes, 1.2 * K, 2)
+    obs.append(spokes)
+    obs.append(cyl("hub cap", "y", (0, f - s * 5.6, 0), 16, 10, "sill", g, 56, soft=2))
+    obs.append(cyl("hub badge", "y", (0, f - s * 0.6, 0), 7, 0.8, "amber", g, 40, soft=0.2))
     for o in obs:
         o.location = Vector(o.location) + Vector([v * K for v in c])
 
 
-def cutter(name, x, y, z, g):
-    o = box(name, x, y, z, "dark", g, 0)
-    o.hide_render = True
-    o.hide_viewport = True
-    o.display_type = "WIRE"
-    return o
+def rolled(d, r):
+    """How far a rounded edge of radius r has fallen away at distance d from its end."""
+    return r - math.sqrt(max(0.0, r * r - (r - d) ** 2)) if d < r else 0.0
+
+
+def roof_z(x):
+    line = H["line"]
+    for (xa, za), (xb, zb) in pairwise(line):
+        if xa <= x <= xb:
+            return za + (zb - za) * (x - xa) / (xb - xa)
+    return line[0][1] if x < line[0][0] else line[-1][1]
+
+
+def half_width(x):
+    return H["y1"] - max(
+        rolled(x - H["x0"], H["plan"]["tail"]), rolled(H["x1"] - x, H["plan"]["nose"])
+    )
+
+
+SILL, STRIPE = 294, 296.5  # the graphite lower band of the cover, and the amber line above it
+
+
+def cover_ring(x, foot):
+    """One cross-section of the cover, right foot round to left foot, always with 26 points."""
+    w = half_width(x)
+    top = (
+        roof_z(x) - rolled(x - H["x0"], H["roll"]["tail"]) - rolled(H["x1"] - x, H["roll"]["nose"])
+    )
+    e = min(H["edge"], (top - foot) * 0.75)
+    side = [(w, foot), (w, max(foot, SILL)), (w, max(foot, STRIPE))]
+    arc = [(k * math.pi / 2) / 9 for k in range(10)]
+    side += [(w - e + e * math.cos(a), top - e + e * math.sin(a)) for a in arc]
+    return [(x, -y, z) for y, z in side] + [(x, y, z) for y, z in reversed(side)]
+
+
+def cuts_mesh(name, g, blocks):
+    """Boxes to cut from the cover: (centre, size, lean) in mm, leaning about the y axis."""
+    bm = bmesh.new()
+    for c, size, lean in blocks:
+        v = bmesh.ops.create_cube(bm, size=1)["verts"]
+        m = Matrix.Translation([q * K for q in c]) @ Matrix.Rotation(lean, 4, "Y")
+        bmesh.ops.transform(bm, matrix=m @ Matrix.Diagonal([q * K for q in size] + [1]), verts=v)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    me.materials.append(L["rubber"])
+    ob = bpy.data.objects.new(name, me)
+    g.objects.link(ob)
+    ob.hide_render = ob.hide_viewport = True
+    return ob
+
+
+def light_line(name, x_at, z, half, look, g, r=1.1):
+    """A thin light that follows the curved edge of the cover."""
+    cu = bpy.data.curves.new(name, "CURVE")
+    cu.dimensions, cu.bevel_depth, cu.bevel_resolution, cu.use_fill_caps = "3D", r * K, 3, True
+    sp = cu.splines.new("POLY")
+    ys = [half * (k / 24 - 1) for k in range(49)]
+    sp.points.add(len(ys) - 1)
+    for q, y in zip(sp.points, ys, strict=True):
+        q.co = (x_at(y) * K, y * K, z * K, 1)
+    cu.materials.append(L[look])
+    g.objects.link(bpy.data.objects.new(name, cu))
+
+
+def edge_x(y, nose):
+    """Where the cover's plan outline is, at sideways position y."""
+    end, r = (H["x1"], H["plan"]["nose"]) if nose else (H["x0"], H["plan"]["tail"])
+    over = abs(y) - (H["y1"] - r)
+    d = r - math.sqrt(max(0.0, r * r - over * over)) if over > 0 else 0.0
+    return end - d if nose else end + d
 
 
 def cover(g):
-    """One-piece moulded cover: the checked outline, softened, with real cut lines."""
-    prof = [
-        (H["x0"], 275),
-        (H["x0"], H["top"]),
-        (H["bend"], H["top"]),
-        (H["x1"], H["nose"]),
-        (H["x1"], H["chin"]),
-        (H["front"] + 3, H["chin"]),
-        (H["front"] + 3, 275),
-    ]
+    """The one-piece cover, lofted along the roof line that model.mjs checks."""
+    x0, x1, front = H["x0"], H["x1"], H["front"]
+    near = [0, 0.4, 1.2, 2.5, 4.5, 7, 10, 14, 19, 24]
+    far = [0, 0.3, 0.9, 2, 3.5, 5, 8, 13, 20, 29, 40, 55]
+    xs = {round(x0 + d, 3) for d in near} | {round(x1 - d, 3) for d in far}
+    xs |= {round(q[0], 3) for q in H["line"]}
+    rings = [cover_ring(x, H["z0"] + 3) for x in sorted(xs) if x <= front]
+    step = len(rings) - 1
+    rings += [cover_ring(x, H["chin"] - H["wall"]) for x in sorted(xs) if x >= front]
     bm = bmesh.new()
-    A = [bm.verts.new((x * K, -H["y1"] * K, z * K)) for x, z in prof]
-    B = [bm.verts.new((x * K, H["y1"] * K, z * K)) for x, z in prof]
-    n = len(prof)
-    bm.faces.new(A)
-    bm.faces.new(B[::-1])
-    for i in range(n):
-        bm.faces.new((A[i], A[(i + 1) % n], B[(i + 1) % n], B[i]))
+    vs = [[bm.verts.new([q * K for q in p]) for p in ring] for ring in rings]
+    n = len(vs[0])
+    looks = ["shell", "sill", "amber", "visor"]
+    for i in range(len(vs) - 1):
+        for k in range(n):
+            a, b = k, (k + 1) % n
+            f = bm.faces.new((vs[i][a], vs[i][b], vs[i + 1][b], vs[i + 1][a]))
+            band = min(k, n - 2 - k)
+            f.material_index = 3 if i == step else band + 1 if band in (0, 1) and i < step else 0
+    for ring in (vs[0], vs[-1]):  # the tail panel, in three bands, and the nose tip
+        for k in range(n // 2 - 1):
+            f = bm.faces.new((ring[k], ring[k + 1], ring[n - 2 - k], ring[n - 1 - k]))
+            f.material_index = k + 1 if ring is vs[0] and k < 2 else 0
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-7)
+    bmesh.ops.dissolve_degenerate(bm, edges=bm.edges, dist=1e-7)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    lay = bm.edges.layers.float.new("bevel_weight_edge")
-    for e in bm.edges:
-        zs = [v.co.z / K for v in e.verts]
-        e[lay] = 0.0 if max(zs) < 276 else (0.35 if max(zs) <= H["chin"] + 1 else 1.0)
     me = bpy.data.meshes.new("cover")
     bm.to_mesh(me)
     bm.free()
-    ob = put(bpy.data.objects.new("Moulded cover", me), "shell", g)
-    b = ob.modifiers.new("Soft edges", "BEVEL")
-    b.width = 15 * K
-    b.segments = 8
-    b.limit_method = "WEIGHT"
-    for p in me.polygons:
-        p.use_smooth = True
-    cuts = []
-    T = H["top"]
-    h = (-100, 62, -64, 64)
-    w = 2.2
-    d = 3
-    for x, y in (
-        ((h[0], h[1]), (h[2], h[2] + w)),
-        ((h[0], h[1]), (h[3] - w, h[3])),
-        ((h[0], h[0] + w), (h[2], h[3])),
-        ((h[1] - w, h[1]), (h[2], h[3])),
-    ):
-        cuts.append((x, y, (T - d, T + 5)))
-    Y = H["y1"]
-    for s in (1, -1):
-        side = (Y - 5, Y + 5) if s > 0 else (-Y - 5, -Y + 5)
-        for i in range(6):
-            cuts.append(((-252, -168), side, (308 + i * 13, 314 + i * 13)))
-        for i in range(4):
-            cuts.append(((172, 236), side, (294 + i * 13, 300 + i * 13)))
-    cuts.append(((H["x1"] - 4, H["x1"] + 5), (-72, 72), (340, 358)))
-    bm = bmesh.new()
-    for x, y, z in cuts:
-        v = bmesh.ops.create_cube(bm, size=1)["verts"]
-        c = [(q[0] + q[1]) / 2 * K for q in (x, y, z)]
-        bmesh.ops.transform(
-            bm,
-            matrix=Matrix.Translation(c)
-            @ Matrix.Diagonal([(q[1] - q[0]) * K for q in (x, y, z)] + [1]),
-            verts=v,
-        )
-    me = bpy.data.meshes.new("cuts")
-    bm.to_mesh(me)
-    bm.free()
-    co = bpy.data.objects.new("cover cuts", me)
-    g.objects.link(co)
-    co.hide_render = True
-    co.hide_viewport = True
-    me.materials.append(L["rubber"])
+    for q in me.polygons:
+        q.use_smooth = True
+    ob = bpy.data.objects.new("Moulded cover", me)
+    g.objects.link(ob)
+    for q in looks:
+        me.materials.append(L[q])
+    top, w = H["top"], 1.6
+    hx, hy = (-86, 34), 58
+    blocks = [(((hx[0] + hx[1]) / 2, y, top), (hx[1] - hx[0] + w, w, 5), 0) for y in (-hy, hy)]
+    blocks += [((x, 0, top), (w, 2 * hy, 5), 0) for x in hx]
+    vents = H["vents"]
+    for v in (vents["fan"], vents["front"]):
+        for k in range(v["n"]):
+            for side in (1, -1):
+                at = (v["x"] + k * v["pitch"], side * H["y1"], v["z"])
+                blocks.append((at, (v["w"], 9, v["h"]), math.radians(v["lean"])))
+    tail = vents["tail"]
+    blocks += [((x0, 0, z), (9, 2 * tail["half"], tail["h"]), 0) for z in tail["z"]]
     m = ob.modifiers.new("Cuts", "BOOLEAN")
-    m.object = co
-    m.operation = "DIFFERENCE"
-    m.solver = "EXACT"
-    m.use_self = True
-    m.material_mode = "TRANSFER"
-    e = ob.modifiers.new("Split", "EDGE_SPLIT")
-    e.split_angle = math.radians(50)
-    box(
-        "cover seal",
-        (H["x0"] + 2, H["front"] + 1),
-        (-Y + 0.8, Y - 0.8),
-        (272, 275.4),
-        "rubber",
-        g,
-        0.6,
-    )
-    for y in (-40, 40):
-        box("hatch latch", (52, 74), (y - 8, y + 8), (T - 1, T + 4), "paint", g, 2)
-        cyl("latch screw", "z", (57, y, T + 4), 3, 1.4, "steel", g, 20, soft=0.3)
-        box("hatch hinge", (-108, -92), (y - 11, y + 11), (T - 1, T + 3), "paint", g, 1.5)
-    box("status light", (H["x1"] - 3.6, H["x1"] - 1.6), (-70, 70), (342, 356), "glass", g, 0.5)
-    box(
-        "status light strip",
-        (H["x1"] - 1.8, H["x1"] - 0.8),
-        (-62, 62),
-        (347.5, 350.5),
-        "light",
-        g,
-        0.4,
-    )
+    m.object, m.operation, m.solver = cuts_mesh("cover cuts", g, blocks), "DIFFERENCE", "EXACT"
+    m.use_self, m.material_mode = True, "TRANSFER"
+    ob.modifiers.new("Split", "EDGE_SPLIT").split_angle = math.radians(35)
+    seal = (H["x0"] + 4, front - 2)
+    box("cover seal", seal, (-H["y1"] + 3, H["y1"] - 3), (272, 275.4), "rubber", g, 0.6)
+    for y in (-34, 34):  # flush quarter-turn latches
+        cyl("hatch latch", "z", (22, y, top + 0.1), 7, 1.2, "sill", g, 40, soft=0.4)
+        box("latch slot", (17, 27), (y - 0.9, y + 0.9), (top + 0.5, top + 0.95), "rubber", g, 0)
+    light_line("status light", lambda y: edge_x(y, True) + 0.1, 331.5, 82, "light", g)
+    light_line("tail light", lambda y: edge_x(y, False) - 0.1, 384, 84, "red", g)
     for s in (1, -1):
-        for x in (-215, -60, 95, 225):  # over-centre clamps
-            box("clamp", (x - 8, x + 8), side_span(s, Y, -0.5, 3.5), (262, 292), "alloy", g, 1.5)
-            cyl("clamp pin", "x", (x, s * (Y + 3.5), 277), 2, 18, "steel", g, 16, soft=0.4)
+        for x in (-262, -90, 82, 236):
+            at = (x, s * (H["y1"] + 0.1), 284)
+            cyl("flush fastener", "y", at, 5, 1.2, "alloy", g, 32, soft=0.4)
         cu = bpy.data.curves.new("name", "FONT")
-        cu.body = "AGRIROVER"
-        cu.size = 0.040
-        cu.extrude = 0.0003
-        cu.align_x = "CENTER"
-        cu.align_y = "CENTER"
-        cu.space_character = 1.12
+        cu.body, cu.size, cu.extrude, cu.space_character = "AGRIROVER", 0.024, 0.0002, 1.45
+        cu.align_x = cu.align_y = "CENTER"
+        cu.materials.append(L["sill"])
         t = bpy.data.objects.new("name plate", cu)
         g.objects.link(t)
-        cu.materials.append(L["paint"])
-        t.location = (-12 * K, s * (Y + 0.2) * K, 352 * K)
+        t.location = (-150 * K, s * (H["y1"] + 0.15) * K, 322 * K)
         t.rotation_euler = (math.pi / 2, 0, math.pi if s > 0 else 0)
+
+
+def fins(p, g):
+    """The separate cooling fins inside one fin block of the model."""
+    top = "top" in p["name"]
+    spec = DATA["fins"]["drives" if "motor drive" in p["name"] else "compute"][1 if top else 0]
+    count, span = spec["n"] if top else spec["n"] // 2, p["y"] if top else p["z"]
+    for k in range(count):
+        c = span[0] + (span[1] - span[0]) * (k + 0.5) / count
+        slot = (c - 0.75, c + 0.75)
+        box("fin", p["x"], slot if top else p["y"], p["z"] if top else slot, "alloy", g, 0.3)
+
+
+def slab(name, outline, y, look, g, soft):
+    """A flat plate cut to an outline of (x, z) points, y[0] to y[1] thick."""
+    bm = bmesh.new()
+    a, b = ([bm.verts.new((x * K, q * K, z * K)) for x, z in outline] for q in y)
+    bm.faces.new(a)
+    bm.faces.new(b[::-1])
+    for i in range(len(a)):
+        k = (i + 1) % len(a)
+        bm.faces.new((a[i], b[i], b[k], a[k]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    ob = put(bpy.data.objects.new(name, me), look, g)
+    if soft:
+        bevel(ob, soft * K, 2)
+    return ob
+
+
+def rounded(x, z, r, steps=8):
+    """A rectangle with rounded corners, as (x, z) points."""
+    out = []
+    for cx, cz, a0 in ((1, 1, 0), (0, 1, 90), (0, 0, 180), (1, 0, 270)):
+        px, pz = x[cx] + (-r if cx else r), z[cz] + (-r if cz else r)
+        for k in range(steps + 1):
+            a = math.radians(a0 + 90 * k / steps)
+            out.append((px + r * math.cos(a), pz + r * math.sin(a)))
+    return out
+
+
+def rocker(p, s, g):
+    """A rocker beam with the pockets that model.mjs lists, and its bolts and caps."""
+    f = s * 124
+    ob = slab(p["name"], rounded(p["x"], p["z"], 16), p["y"], "sill", g, 1.2)
+    pockets = p.get("pockets", [])
+    if pockets:
+        bm = bmesh.new()
+        for q in pockets:
+            y = side_span(s, 124, -q["deep"], 4)
+            pts = rounded(q["x"], q["z"], q["r"])
+            a, b = ([bm.verts.new((u * K, w * K, v * K)) for u, v in pts] for w in y)
+            bm.faces.new(a)
+            bm.faces.new(b[::-1])
+            for i in range(len(a)):
+                k = (i + 1) % len(a)
+                bm.faces.new((a[i], b[i], b[k], a[k]))
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        me = bpy.data.meshes.new("beam cuts")
+        bm.to_mesh(me)
+        bm.free()
+        me.materials.append(L["alloy"])
+        cut = bpy.data.objects.new("beam cuts", me)
+        g.objects.link(cut)
+        cut.hide_render = cut.hide_viewport = True
+        m = ob.modifiers.new("Pockets", "BOOLEAN")
+        m.object, m.operation, m.solver, m.material_mode = cut, "DIFFERENCE", "EXACT", "TRANSFER"
+    cyl("pivot cap", "y", (0, f + s * 2, 215), 20, 5, "sill", g, 64, soft=1.5)
+    cyl("pivot ring", "y", (0, f + s * 4.4, 215), 14, 0.8, "amber", g, 64, soft=0.2)
+    cyl("pivot bolt", "y", (0, f + s * 5, 215), 9, 3, "steel", g, 6)
+    cyl("bar pin cap", "y", (120, f + s * 1, 215), 11, 4, "rubber", g)
+    for e in (-170, 170):
+        for dx in (-8, 8):
+            cyl("bracket bolt", "y", (e + dx, f + s * 1, 205), 3.6, 2, "steel", g, 24, soft=0.4)
 
 
 def rover(parts, g, skin=True, hide=()):
@@ -410,15 +490,24 @@ def rover(parts, g, skin=True, hide=()):
         if n.startswith("wheel"):
             wheel(p, g)
             continue
+        if n.startswith("rocker beam"):
+            rocker(p, 1 if p["y"][0] > 0 else -1, g)
+            continue
+        if n in ("front bay end wall", "rear bay end wall", "scan bar"):
+            p = {**p, "look": "sill"}
+        if p["look"] == "fins":
+            fins(p, g)
+            continue
         if n == "lidar":
             cyl("lidar base", "z", (284, 0, 287), 21, 14, "paint", g)
             cyl("lidar window", "z", (284, 0, 303), 20, 18, "glass", g, 64)
             cyl("lidar cap", "z", (284, 0, 318), 21, 12, "paint", g)
             continue
         if n == "e-stop button":
-            cyl("e-stop stem", "z", (p["c"][0], p["c"][1], 429), 12, 10, "steel", g)
-            cyl("e-stop collar", "z", (p["c"][0], p["c"][1], 425), 24, 3, "yellow", g)
-            cyl("e-stop button", "z", (p["c"][0], p["c"][1], 439), 20, 14, "red", g, 64, 18.5, 3)
+            x, y, z = p["c"][0], p["c"][1], p["c"][2] + p["len"] / 2
+            cyl("e-stop collar", "z", (x, y, z - 21), 25, 6, "yellow", g, 64, 23)
+            cyl("e-stop stem", "z", (x, y, z - 16), 12, 10, "steel", g)
+            cyl("e-stop button", "z", (x, y, z - 6), 20, 12, "red", g, 64, 18.5, 3)
             continue
         if p["kind"] == "box":
             box(
@@ -428,7 +517,11 @@ def rover(parts, g, skin=True, hide=()):
                 p["z"],
                 p["look"],
                 g,
-                5 if n in ("scan bar", "bumper", "compute box", "motor drive box") else 1.6,
+                11
+                if n in ("scan bar", "bumper")
+                else 5
+                if n in ("compute box", "motor drive box")
+                else 1.6,
             )
         else:
             cyl(n, p["axis"], p["c"], p["r"], p["len"], p["look"], g)
@@ -436,27 +529,6 @@ def rover(parts, g, skin=True, hide=()):
             y = sum(p["y"]) / 2
             cyl("lens ring", "z", (295, y, 137.4), 8, 3, "alloy", g)
             cyl("lens", "z", (295, y, 136.6), 6, 3, "glass", g)
-        if n.startswith("rocker beam"):
-            s = 1 if p["y"][0] > 0 else -1
-            f = s * 124
-            for x in ((-150, -34), (34, 98)):
-                box("beam pocket", x, side_span(s, 124, -0.6, 0.3), (199, 231), "paint", g, 0.2)
-            cyl("pivot cap", "y", (0, f + s * 2, 215), 20, 5, "paint", g)
-            cyl("pivot bolt", "y", (0, f + s * 5, 215), 8, 4, "steel", g, 6)
-            cyl("bar pin cap", "y", (120, f + s * 1, 215), 11, 4, "rubber", g)
-            for e in (-170, 170):
-                for dx in (-8, 8):
-                    cyl(
-                        "bracket bolt",
-                        "y",
-                        (e + dx, f + s * 1.5, 205),
-                        3.6,
-                        3,
-                        "steel",
-                        g,
-                        6,
-                        soft=0.3,
-                    )
     for s in (1, -1):
         if ("right" if s < 0 else "left") in hide:
             continue
@@ -468,8 +540,8 @@ def rover(parts, g, skin=True, hide=()):
     if skin:
         cover(g)
     if not hide:
-        cyl("charge port", "x", (-288, 60, 292), 11, 4, "dark", g)
-        cyl("charge pin ring", "x", (-289, 60, 292), 7, 2, "steel", g)
+        cyl("charge port", "x", (-276, 60, 253), 11, 4, "dark", g)
+        cyl("charge pin ring", "x", (-277.5, 60, 253), 7, 2, "amber", g)
 
 
 def col(name):
@@ -611,6 +683,7 @@ Q = float(sys.argv[sys.argv.index("--") + 3]) if len(sys.argv) > sys.argv.index(
 dev = "CPU"
 scene.render.engine = "CYCLES"
 scene.cycles.device = dev
+scene.cycles.use_auto_tile, scene.cycles.tile_size = True, 512
 scene.cycles.samples = int(40 * Q) + 8
 scene.cycles.use_adaptive_sampling = True
 scene.cycles.adaptive_threshold = 0.04
@@ -619,6 +692,7 @@ scene.cycles.max_bounces = 4
 scene.cycles.caustics_reflective = scene.cycles.caustics_refractive = False
 scene.render.resolution_percentage = int(100 * Q)
 scene.view_settings.view_transform = "AgX"
+scene.view_settings.exposure = -0.12
 scene.view_settings.look = "AgX - Medium High Contrast"
 scene.render.image_settings.file_format = "PNG"
 cam = bpy.data.objects.new("Camera", bpy.data.cameras.new("Camera"))
@@ -646,6 +720,7 @@ def shoot(
 
 S = dict(
     front=lambda: shoot("front", (1.18, -1.02, 0.60), (0.0, 0.0, 0.205), 62, fstop=9),
+    side=lambda: shoot("side", (0.35, -2.6, 0.36), (0.0, 0, 0.215), 105, fstop=9),
     rear=lambda: shoot("rear", (-1.12, -1.02, 0.72), (0, 0, 0.2), 62, fstop=9),
     top=lambda: shoot("top", (0, 0, 3), (0, 0, 0), res=(1350, 900), ortho=0.80),
     probing=lambda: shoot(

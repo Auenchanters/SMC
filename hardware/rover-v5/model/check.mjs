@@ -101,9 +101,20 @@ export function check() {
   // Two-stage lift: grip left when fully out, and height of the stage above the soil.
   const T = M.D.tele, foot = T.foot - M.STROKE / 2, head = foot + T.len;
   const grip = Math.min(head, T.bearing[1]) - T.bearing[0];
-  need(grip >= 50, `stage held by only ${grip.toFixed(0)} mm of bearing at full reach`);
+  need(grip >= 70, // two rail blocks, see lift_parts.mjs
+    `stage held by only ${grip.toFixed(0)} mm of bearing at full reach`);
   need(M.CARRIAGE - M.STROKE >= foot - 0.6, "carriage runs off the stage");
   need(foot >= 30, `stage foot only ${foot.toFixed(0)} mm above the soil`);
+
+  // The cover's edges are rounded, which boxes cannot show: test every corner of what sits under it.
+  let room = Infinity;
+  for (const p of M.parts()) if (/^(compute box|motor drive box|GNSS|lift housing|lift stage|lift motor|belt cover|carriage|e-stop body|cooling fan)/.test(p.name)) {
+    for (const [x, y, z] of M.corners(p)) if (z > M.D.shell.z0) {
+      const r = M.roomUnderCover(x, y, z);
+      if (r < 2) problems.push(`${p.name} is ${r.toFixed(1)} mm from the cover`);
+      room = Math.min(room, r);
+    }
+  }
 
   // Emergency stop: nothing within 60 mm above the button or in the hand's way.
   const rest = M.parts().map(solid);
@@ -122,12 +133,13 @@ export function check() {
   need(size[1] <= 392.5, `${size[1].toFixed(0)} mm wide`);
   need(lane <= M.D.lane - 5, `needs a ${lane.toFixed(0)} mm lane`);
   const b = M.balance();
-  need(b.kg <= 34.5, `weighs ${b.kg.toFixed(1)} kg`);
+  need(b.kg <= 34, `weighs ${b.kg.toFixed(1)} kg`);
   need(b.sideDeg >= 35 && b.foreAftDeg >= 35, `tips at ${b.sideDeg.toFixed(0)} degrees sideways, ${b.foreAftDeg.toFixed(0)} lengthways`);
-  need(b.pushN >= M.LIFT.dryN, `can push only ${b.pushN.toFixed(0)} N`);
+  need(b.pushN >= M.LIFT.pushN + 5, `a ${M.LIFT.pushN} N push would lift the wheels; only ${b.pushN.toFixed(0)} N is safe`);
+  need(M.LIFT.pushN >= M.LIFT.dryN + 5, `push limit ${M.LIFT.pushN} N is too low for dry crust`);
   const st = M.strength();
   need(Math.min(st.barFoS, st.stubFoS, st.beamFoS) >= 2, `strength margin too low: bar ${st.barFoS.toFixed(1)}, axle ${st.stubFoS.toFixed(1)}, beam ${st.beamFoS.toFixed(1)}`);
-  return { problems, grip, foot, poses: poses.length, parts: rest.length, size, lane, tyreGap, slide, free, pin, lift, balance: b, strength: st };
+  return { problems, room, grip, foot, poses: poses.length, parts: rest.length, size, lane, tyreGap, slide, free, pin, lift, balance: b, strength: st };
 }
 
 if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("check.mjs")) {
@@ -142,5 +154,6 @@ if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith
   console.log(`balance bar slides ${r.slide.toFixed(1)} of ${r.free.toFixed(1)} mm at ${M.D.bar.maxDeg} degrees; pin ${r.pin.toFixed(1)} mm into the beam; tyres clear the body by ${r.tyreGap.toFixed(0)} mm`);
   for (const m of r.lift.moves) console.log(`lift ${m.name}: ${m.seconds.toFixed(1)} s, ${m.rpm.toFixed(0)} rpm, needs ${m.needNm.toFixed(2)} of ${m.haveNm.toFixed(2)} Nm`);
   console.log(`lift fully out: ${r.grip.toFixed(0)} mm of stage still held, stage foot ${r.foot.toFixed(0)} mm above soil`);
+  console.log(`parts under the cover clear it by ${r.room.toFixed(1)} mm`);
   console.log(`one probe stop ${r.lift.cycleS.toFixed(1)} s; tips at ${b.sideDeg.toFixed(0)} degrees sideways, ${b.foreAftDeg.toFixed(0)} lengthways; strength margins bar ${s.barFoS.toFixed(1)}, axle ${s.stubFoS.toFixed(1)}, beam ${s.beamFoS.toFixed(1)}`);
 }
