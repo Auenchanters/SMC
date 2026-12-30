@@ -51,6 +51,7 @@ opens a Rerun viewer showing the field, plants, lanes, the moving rover, probe p
 - [x] Low-cost rover 3D model (2026-12-29): `hardware/rover-v2-lite/model/`, to scale, with worn paint and mud in GLSL, and an automatic clash, weight and balance check.
 - [x] Mini rover design and 3D model (2026-12-29): `hardware/rover-mini/`, 158 mm wide for 200 mm crop gaps, about 7.6 kg, with corkscrew anchors for dry soil and an automatic clash, size, weight and tipping check in CI. No firmware or hardware.
 - [ ] Low-cost rover prototype, hardware: gate G0 (bucket test) first, then `hardware/rover-v2-lite/BUILD_PLAN.md`.
+- [x] Rover V5 design and 3D model (2026-12-30): `hardware/rover-v5/`, V4 with a two-stage probe lift inside a closed body: 439 mm tall instead of 684 mm, 33.5 kg, same 100 mm probe depth. The clash, size, weight, tipping, heat and lift checks run in CI, with a self-test that breaks the design 14 ways. Design only: no firmware or hardware.
 
 ## Surprises & Discoveries
 
@@ -154,6 +155,9 @@ opens a Rerun viewer showing the field, plants, lanes, the moving rover, probe p
 - Low-cost rover (2026-12-29): a snapped depth string reads the same as a parked probe (0 mm). Parked now needs the string and a separate top switch to agree.
 - Low-cost rover 3D model (2026-12-29): a balance-bar pin slides much further when the bar is above the rocker pivots, because the beam's slot swings fore and aft as it tilts. At pivot height the slide is 4.5 mm; 145 mm above it, 34 mm. `hardware/rover-v3/model.mjs` (`differentialState`) counts only the arc (4.09 mm) with its bar 110 mm above the pivots, which this formula puts at about 34 mm against a slot of 8 mm. Someone who knows V3 should check it.
 - Mini rover (2026-12-29): with a pivoting front axle the body starts to tip sideways at 18°, not at the 27° its wheel track suggests, because until the axle reaches its stops the front wheels do not resist the roll.
+- Rover V5 (2026-12-30): the probe lift can push with 280 N, but only about 270 N of the rover's weight is usable, so a full push can lift the wheels. V4 has the same limit (264 N). Hard dry crust needs 228.8 N, so V5's limit is now 240 N.
+- Rover V5 (2026-12-30): closing the electronics in a yellow cover overheats them (about 80 °C against a 75 °C limit), and white paint alone is not enough. White paint, finned boxes and a 25 m³/h fan give about 67 °C by calculation.
+- Rover V5 (2026-12-30): the listed weights of V3 to V5 left out drawn metal (steel wheel brackets, inner walls). V5's metal is now weighed from the drawing.
 
 ## Decision Log
 
@@ -317,6 +321,7 @@ opens a Rerun viewer showing the field, plants, lanes, the moving rover, probe p
 - Decision (2026-12-29): the low-cost rover keeps its own message format between laptop and ESP32 instead of `StreamTransport`'s frames, because it needs a 100 ms keep-alive, resends and log copying over UDP. The seam is the transport interface, not the bytes.
 - Open (2026-12-29): the low-cost design needs GPL-3.0 firmware on the hoverboard motor boards. No GPL code is in this repository, but rule 3 in HANDOVER.md says the team must agree first. Not decided.
 - Mini rover (2026-12-29): weight plus two corkscrew anchors, instead of weight alone (needs about 13.5 kg, too tall and heavy for a 160 mm body) or hammering the probe in (disturbs the soil measured). If the anchors slip, the rover reports hard soil and saves no reading.
+- Decision (2026-12-30): V5 replaces V4's single screw column with a two-stage telescopic lift, a 2 mm screw pitch instead of 4 mm (the doubling belt doubles the force on the screw), and lighter metalwork: 3 mm side plates, hollow rocker beams and aluminium wheel brackets. The cost is that the lift takes the space kept for moving the probe sideways, and that the closed cover needs a fan. `rover-v3` stays the production-intent design and the simulator's model.
 
 ## Outcomes & Retrospective
 

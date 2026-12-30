@@ -62,5 +62,10 @@ jobs:
       - run: node hardware/rover-v3/drawings.mjs
       - run: node hardware/rover-v3/blueprints.mjs
       - run: node hardware/rover-v3/audit.mjs
+      - run: node hardware/rover-v5/model/check.mjs
+      - run: node hardware/rover-v5/model/selftest.mjs
+      - run: node hardware/rover-v5/model/heat.mjs
+      - run: node hardware/rover-v5/model/lift_parts.mjs
+      - run: node hardware/rover-v5/blender/export_parts.mjs --check
       - name: Committed outputs match the model
         run: git diff --exit-code hardware/
