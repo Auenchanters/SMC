@@ -50,6 +50,7 @@ opens a Rerun viewer showing the field, plants, lanes, the moving rover, probe p
 - [x] Low-cost rover prototype, software (2026-12-29): `hardware/rover-v2-lite/` holds the design (about ₹15,700 in parts), the gated build plan, MicroPython firmware and a laptop survey tool that drives the simulator's own route. Tested with a pretend rover in `tests/rover_lite/`; never run on an ESP32 or real motors.
 - [x] Low-cost rover 3D model (2026-12-29): `hardware/rover-v2-lite/model/`, to scale, with worn paint and mud in GLSL, and an automatic clash, weight and balance check.
 - [ ] Low-cost rover prototype, hardware: gate G0 (bucket test) first, then `hardware/rover-v2-lite/BUILD_PLAN.md`.
+- [x] Rover V5 design and 3D model (2026-12-30): `hardware/rover-v5/`, V4 with a two-stage probe lift inside a closed body: 446 mm tall instead of 684 mm, 34.4 kg, same 100 mm probe depth. The clash, size, weight, tipping and lift checks run in CI, with a self-test that breaks the design 13 ways. Design only: no firmware or hardware.
 
 ## Surprises & Discoveries
 
@@ -152,6 +153,7 @@ opens a Rerun viewer showing the field, plants, lanes, the moving rover, probe p
 - Low-cost rover (2026-12-29): when the push lifts the rover off the ground, the depth sensor keeps counting, so it looks like the probe going in. The firmware stops on motor current alone.
 - Low-cost rover (2026-12-29): a snapped depth string reads the same as a parked probe (0 mm). Parked now needs the string and a separate top switch to agree.
 - Low-cost rover 3D model (2026-12-29): a balance-bar pin slides much further when the bar is above the rocker pivots, because the beam's slot swings fore and aft as it tilts. At pivot height the slide is 4.5 mm; 145 mm above it, 34 mm. `hardware/rover-v3/model.mjs` (`differentialState`) counts only the arc (4.09 mm) with its bar 110 mm above the pivots, which this formula puts at about 34 mm against a slot of 8 mm. Someone who knows V3 should check it.
+- Rover V5 (2026-12-30): the probe lift can push with 280 N, but only about 270 N of the rover's weight is usable, so a full push can lift the wheels. V4 has the same limit (264 N). Hard dry crust needs 228.8 N, so the controller should stop at a limit between the two.
 
 ## Decision Log
 
@@ -314,6 +316,7 @@ opens a Rerun viewer showing the field, plants, lanes, the moving rover, probe p
 - Decision (2026-12-29): `MissionExecutor.drive` carries out a survey on any `SurveyTransport` and returns a `SurveyOutcome`; `run` calls it and then scores against the simulated field, so it stays limited to `MockTransport`. Reason: a real rover has no known truth. The low-cost rover plugs in through `hardware/rover-v2-lite/laptop/transport.py`.
 - Decision (2026-12-29): the low-cost rover keeps its own message format between laptop and ESP32 instead of `StreamTransport`'s frames, because it needs a 100 ms keep-alive, resends and log copying over UDP. The seam is the transport interface, not the bytes.
 - Open (2026-12-29): the low-cost design needs GPL-3.0 firmware on the hoverboard motor boards. No GPL code is in this repository, but rule 3 in HANDOVER.md says the team must agree first. Not decided.
+- Decision (2026-12-30): V5 replaces V4's single screw column with a two-stage telescopic lift, a 2 mm screw pitch instead of 4 mm (the doubling belt doubles the force on the screw), and 4 mm side plates instead of 5 mm to stay under 34.5 kg. The cost is that the lift takes the space kept for moving the probe sideways, and that the 50 °C heat calculation must be redone for the closed cover. `rover-v3` stays the production-intent design and the simulator's model.
 
 ## Outcomes & Retrospective
 
