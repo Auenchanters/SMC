@@ -1,0 +1,41 @@
+{
+  "seed": 0,
+  "policy": "fixed_spacing",
+  "map": {
+    "rmse": 0.04091122782368588,
+    "mae": 0.032651223397946925,
+    "r2": 0.3470436081539445,
+    "dry_precision": null,
+    "dry_recall": 0.0,
+    "dry_f1": null,
+    "calibration_95": 0.9741666666666666,
+    "truth_dry_fraction": 0.03375
+  },
+  "run": {
+    "probes_used": 10,
+    "valid_probes": 9,
+    "path_length_m": 465.7410411820459,
+    "mission_time_s": 1127.6999999999998,
+    "lane_coverage": 1.0,
+    "plant_contacts": 0
+  },
+  "soil": {
+    "corr_length_m": 21.284315138327752,
+    "anomalies": [
+      {
+        "kind": "dry",
+        "x": 13.911185357984698,
+        "y": 8.62454854199066,
+        "radius": 1.2892238793159174,
+        "amplitude": -0.08
+      },
+      {
+        "kind": "wet",
+        "x": 22.18623879598018,
+        "y": 3.6849613816007865,
+        "radius": 1.1818414703871618,
+        "amplitude": 0.06
+      }
+    ]
+  }
+}
