@@ -1,0 +1,30 @@
+
+================================================================================
+SMC ROVER PROJECT - PORTABLE PACKAGE
+================================================================================
+
+This folder contains the full codebase, configurations, and the AI Model definition.
+
+--- 1. THE MODEL (SMC-Edge-Specialist) ---
+The model is a specialized Qwen2.5-3Btuned for agriculture.
+To restore the model in a new Ollama environment, run:
+    ollama pull qwen2.5:3b
+    ollama create smc-edge-specialist -f Modelfile-smc-final
+
+--- 2. PROJECT DEPENDENCIES ---
+This project uses 'uv' for environment management.
+To install dependencies:
+    cd smc
+    uv sync
+
+--- 3. RUNNING A MISSION ---
+To run a full simulation with the AI Doctor:
+    uv run python scripts/mission_manager.py --config configs/demo.yaml --model smc-edge-specialist
+
+--- 4. FOLDER STRUCTURE ---
+- /src: Core Simulation Engine
+- /scripts: AI Agronomist & Mission Manager
+- /configs: Field configuration files
+- /tests: Sample telemetry for testing the AI Doctor
+- /mission_packages: Generated reports and 3D scenes
+================================================================================

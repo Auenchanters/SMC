@@ -56,6 +56,7 @@ jobs:
       - run: node hardware/rover-v2/anatomy/cleaning-build.mjs
       - run: node hardware/rover-v2/anatomy/cleaning-build.mjs --light --audit
       - run: node hardware/rover-v2-lite/model/build.mjs --check
+      - run: node hardware/rover-mini/model/build.mjs --check
       - run: node hardware/rover-v3/calc.mjs
       - run: node hardware/rover-v3/bom.mjs
       - run: node hardware/rover-v3/drawings.mjs
