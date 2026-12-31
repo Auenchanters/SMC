@@ -5,6 +5,7 @@ from typing import cast
 
 import numpy as np
 import numpy.typing as npt
+import shapely
 from scipy.spatial import KDTree
 
 from agrisim.config import RoverConfig
@@ -21,6 +22,11 @@ class PlantContact:
     depth: float  # canopy radius minus distance from footprint to stem (> 0)
 
 
+@dataclass(frozen=True)
+class ObstacleContact(PlantContact):
+    """The negative plant index distinguishes a boundary (-1) or obstacle (-2, -3, ...)."""
+
+
 def contacts(
     poses: npt.ArrayLike, rover: RoverConfig, layout: FieldLayout, tree: KDTree | None = None
 ) -> list[PlantContact]:
@@ -30,14 +36,31 @@ def contacts(
     come from a KD-tree query within the footprint's circumradius plus the largest canopy radius.
     """
     p = np.atleast_2d(np.asarray(poses, dtype=np.float64))
+    extra: list[PlantContact] = []
+    if layout.imported and len(p):
+        corners = (
+            np.array([[1, 1], [1, -1], [-1, -1], [-1, 1]])
+            * np.array([rover.length, rover.width])
+            / 2
+        )
+        cs, sn = np.cos(p[:, 2]), np.sin(p[:, 2])
+        rot = np.stack([cs, sn, -sn, cs], axis=1).reshape(-1, 2, 2)
+        bodies = shapely.polygons(corners @ rot + p[:, None, :2])
+        checks = [~shapely.contains(layout.boundary, bodies)]
+        checks.extend(shapely.intersects(obs.polygon, bodies) for obs in layout.obstacles)
+        for index, mask in enumerate(checks):
+            extra.extend(
+                ObstacleContact(int(j), -index - 1, float(p[j, 0]), float(p[j, 1]), 0.0)
+                for j in np.flatnonzero(mask)
+            )
     if len(p) == 0 or len(layout.stems) == 0:
-        return []
+        return extra
     tree = tree or KDTree(layout.stems)
     reach = rover.turn_radius + float(layout.canopy_radius.max())
     pairs = cast(list[list[int]], list(tree.query_ball_point(p[:, :2], reach)))
     steps = np.repeat(np.arange(len(p)), [len(c) for c in pairs])
     if len(steps) == 0:
-        return []
+        return extra
     plants = np.concatenate([np.asarray(c, dtype=np.intp) for c in pairs])
     d = layout.stems[plants] - p[steps, :2]
     c, s = np.cos(p[steps, 2]), np.sin(p[steps, 2])
@@ -46,7 +69,7 @@ def contacts(
     dist = np.hypot(u - np.clip(u, -hl, hl), v - np.clip(v, -hw, hw))
     depth = layout.canopy_radius[plants] - dist
     hit = np.flatnonzero(depth > 0)
-    return [
+    return extra + [
         PlantContact(
             int(steps[i]),
             int(plants[i]),
@@ -65,6 +88,6 @@ def path_contacts(
     between two widely spaced samples is not missed. `step` indexes the input poses."""
     dense, src = densify(poses)
     return [
-        PlantContact(int(src[c.step]), c.plant, c.x, c.y, c.depth)
+        type(c)(int(src[c.step]), c.plant, c.x, c.y, c.depth)
         for c in contacts(dense, rover, layout)
     ]

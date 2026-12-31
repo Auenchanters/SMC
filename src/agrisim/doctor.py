@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from agrisim.config import load
 from agrisim.env import _validate_model_zip
-from agrisim.suite import lock_problems
+from agrisim.suite import load_suite, lock_problems, read_baseline
 
 CheckStatus = Literal["PASS", "WARN", "FAIL"]
 
@@ -71,16 +71,29 @@ def run_doctor(repo_root: Path, store_root: Path | None = None) -> DoctorReport:
     else:
         checks.append(DoctorCheck("configs", "FAIL", f"missing directory: {cfg_dir}"))
 
-    # 2. Frozen agribench v1 LOCK.json check
-    suite_dir = root / "benchmarks" / "v1"
-    if (suite_dir / "LOCK.json").is_file():
-        problems = lock_problems(suite_dir)
-        if problems:
-            checks.append(DoctorCheck("agribench_lock", "FAIL", "; ".join(problems)))
-        else:
-            checks.append(DoctorCheck("agribench_lock", "PASS", "benchmarks/v1 matches LOCK.json"))
-    else:
-        checks.append(DoctorCheck("agribench_lock", "WARN", "benchmarks/v1/LOCK.json not present"))
+    # 2. Verify both protocols independently from any saved run results.
+    for version, label in (("v1", "agribench_lock"), ("v2", "agribench_v2_lock")):
+        suite_dir = root / "benchmarks" / version
+        issues = lock_problems(suite_dir)
+        if not issues:
+            try:
+                spec = load_suite(suite_dir)
+                baseline = read_baseline(suite_dir / "baseline.json", spec)
+                if not baseline:
+                    issues.append("missing regression baseline")
+                else:
+                    expected = {task.name for task in spec.tasks}
+                    if set(baseline["tasks"]) != expected:
+                        issues.append("regression baseline does not cover every task")
+            except (OSError, ValueError) as exc:
+                issues.append(str(exc))
+        checks.append(
+            DoctorCheck(
+                label,
+                "FAIL" if issues else "PASS",
+                "; ".join(issues) if issues else f"benchmarks/{version} lock and baseline verified",
+            )
+        )
 
     # 3. PPO model archive & SHA-256 integrity
     model_zip = root / "models" / "ppo_v1" / "model.zip"
@@ -121,6 +134,22 @@ def run_doctor(repo_root: Path, store_root: Path | None = None) -> DoctorReport:
     else:
         checks.append(DoctorCheck("rover_v3_sync", "WARN", "rover-v3 or viewer3d file missing"))
 
+    v5 = root / "hardware/rover-v5"
+    viewer = root / "src/agrisim/viewer3d"
+    for ext, rel in [("mjs", "model/model.mjs"), ("glb", "blender/agrirover_v5.glb")]:
+        label = f"rover_v5_{ext}"
+        try:
+            same = (v5 / rel).read_bytes() == (viewer / f"rover-v5.{ext}").read_bytes()
+            checks.append(
+                DoctorCheck(
+                    label,
+                    "PASS" if same else "FAIL",
+                    f"{rel} matches viewer" if same else f"viewer copy of {rel} is stale",
+                )
+            )
+        except OSError as exc:
+            checks.append(DoctorCheck(label, "FAIL", str(exc)))
+
     # 5. Run store SQLite integrity & folder verification
     s_root = (store_root or (root / "runs")).resolve()
     db_file = s_root / "runs.sqlite"
@@ -153,6 +182,15 @@ def run_doctor(repo_root: Path, store_root: Path | None = None) -> DoctorReport:
             checks.append(DoctorCheck("run_store", "FAIL", f"SQLite error: {exc}"))
     else:
         checks.append(DoctorCheck("run_store", "PASS", f"no store DB yet at {s_root}"))
+
+    for manifest in sorted((root / "worlds").glob("*/manifest.json")):
+        from agrisim.farm2sim.package import check
+
+        try:
+            check(manifest.parent)
+            checks.append(DoctorCheck("world", "PASS", manifest.parent.name))
+        except (OSError, KeyError, ValueError, TypeError) as exc:
+            checks.append(DoctorCheck("world", "FAIL", f"{manifest.parent.name}: {exc}"))
 
     # 6. Disk headroom
     try:

@@ -15,6 +15,33 @@ from agrisim.config import RoverConfig
 from agrisim.rover import RoverState, step, wrap_angle
 
 
+@dataclass(frozen=True, slots=True)
+class _Segment:
+    start: tuple[float, float]
+    dx: float
+    dy: float
+    length: float
+    ux: float
+    uy: float
+    heading: float
+
+    @classmethod
+    def between(cls, start: tuple[float, float], end: tuple[float, float]) -> "_Segment":
+        dx, dy = end[0] - start[0], end[1] - start[1]
+        length = math.hypot(dx, dy)
+        if length < 1e-9:
+            return cls(start, dx, dy, length, 0.0, 0.0, 0.0)
+        return cls(start, dx, dy, length, dx / length, dy / length, math.atan2(dy, dx))
+
+    def reached(self, state: RoverState, tolerance: float) -> bool:
+        if self.length < 1e-9:
+            return True
+        # Preserve rounding at the stopping boundary. Project first, then divide.
+        x, y = state.x - self.start[0], state.y - self.start[1]
+        along = (x * self.dx + y * self.dy) / self.length
+        return self.length - along <= tolerance
+
+
 @dataclass(frozen=True)
 class PurePursuit:
     rover: RoverConfig
@@ -35,16 +62,19 @@ class PurePursuit:
     ) -> tuple[float, float]:
         """(v, w) for following the straight segment start -> end. With `dt`, a turn in place
         never rotates past the target heading in one step (long steps would oscillate forever)."""
-        sx, sy = start
-        dx, dy = end[0] - sx, end[1] - sy
-        seg = math.hypot(dx, dy)
+        return self._command(state, _Segment.between(start, end), dt)
+
+    def _command(self, state: RoverState, line: _Segment, dt: float) -> tuple[float, float]:
+        sx, sy = line.start
+        seg, ux, uy = line.length, line.ux, line.uy
         if seg < 1e-9:
             return 0.0, 0.0
-        ux, uy = dx / seg, dy / seg
-        err = wrap_angle(math.atan2(dy, dx) - state.theta)
+        err = wrap_angle(line.heading - state.theta)
         reverse = abs(err) > math.pi / 2 + self.reverse_margin
-        eff = state.theta + math.pi if reverse else state.theta  # direction of travel
-        err = wrap_angle(math.atan2(dy, dx) - eff)
+        eff = state.theta
+        if reverse:
+            eff += math.pi
+            err = wrap_angle(line.heading - eff)
         if abs(err) > self.turn_tol:
             w = self.k_turn * err
             if dt > 0:
@@ -66,12 +96,7 @@ class PurePursuit:
         return (-v, w) if reverse else (v, w)
 
     def done(self, state: RoverState, start: tuple[float, float], end: tuple[float, float]) -> bool:
-        dx, dy = end[0] - start[0], end[1] - start[1]
-        seg = math.hypot(dx, dy)
-        if seg < 1e-9:
-            return True
-        along = ((state.x - start[0]) * dx + (state.y - start[1]) * dy) / seg
-        return seg - along <= self.goal_tol
+        return _Segment.between(start, end).reached(state, self.goal_tol)
 
 
 def drive_segment(
@@ -86,10 +111,11 @@ def drive_segment(
     if not (math.isfinite(dt) and dt > 0.0):
         raise ValueError(f"drive_segment requires finite dt > 0, got {dt}")
     out: list[RoverState] = []
+    line = _Segment.between(start, end)
     for _ in range(max_steps):
-        if follower.done(state, start, end):
+        if line.reached(state, follower.goal_tol):
             return out
-        v, w = follower.command(state, start, end, dt)
+        v, w = follower._command(state, line, dt)
         state = step(state, v, w, dt, follower.rover)
         out.append(state)
     raise RuntimeError(f"segment {start} -> {end} not reached in {max_steps} steps")
@@ -124,4 +150,6 @@ def densify(
 
 def poses(states: list[RoverState]) -> np.ndarray:
     """(S, 3) array of x, y, theta."""
-    return np.array([(s.x, s.y, s.theta) for s in states], dtype=np.float64).reshape(-1, 3)
+    return np.fromiter(
+        ((s.x, s.y, s.theta) for s in states), dtype=np.dtype((np.float64, 3)), count=len(states)
+    )

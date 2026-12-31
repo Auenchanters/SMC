@@ -7,6 +7,7 @@ probe reading, and the map after each reading. `serve` hosts the viewer page and
 
 import gzip
 import json
+import math
 import os
 import socket
 import sys
@@ -20,8 +21,8 @@ import numpy as np
 import numpy.typing as npt
 
 from agrisim.io import metrics_dict
-from agrisim.metrics import map_metrics, truth_on_grid
-from agrisim.sim import map_now
+from agrisim.metrics import truth_on_grid
+from agrisim.sim import map_now, same_weather_step
 from agrisim.weather import rain_mm
 
 if TYPE_CHECKING:
@@ -39,6 +40,8 @@ def _milli(values: npt.ArrayLike) -> list[Any]:
     finite = np.isfinite(v)
     rounded = np.rint(np.where(finite, v, 0.0) * 1000.0).astype(np.int64)
     out: list[Any] = rounded.tolist()
+    if not bool(finite.any()):
+        return [None] * len(v)
     if not bool(finite.all()):
         for idx in np.flatnonzero(~finite):
             out[int(idx)] = None
@@ -92,21 +95,41 @@ def scene_dict(result: "RunResult") -> dict[str, Any]:
     # The map as it stood after each reading, rebuilt from the readings in order. With weather,
     # the truth changes too: truth_k[k] is the real moisture when reading k was taken.
     readings = result.readings
-    est, sd, rmse, truth_k = [], [], [], []
+    est: list[list[Any]] = []
+    sd: list[list[Any]] = []
+    rmse: list[float | None] = []
+    truth_k: list[list[Any]] = []
     for k in range(len(readings) + 1):
         t = readings[k - 1].t if k else 0.0
-        mean, var = map_now(cfg, result.grid, readings[:k], t)
+        # An ignored failure in the same time step leaves both grids and the error unchanged.
+        if (
+            k
+            and not readings[k - 1].valid
+            and cfg.mapping.censored is None
+            and same_weather_step(cfg, t, readings[k - 2].t if k > 1 else 0.0)
+        ):
+            est.append(est[-1])
+            sd.append(sd[-1])
+            rmse.append(rmse[-1])
+            if cfg.weather:
+                truth_k.append(truth_k[-1])
+            continue
+        if k == len(readings) and same_weather_step(cfg, t, result.times[-1]):
+            mean, var = result.mean, result.var
+        else:
+            mean, var = map_now(cfg, result.grid, readings[:k], t)
         tg = truth_on_grid(result.truth_at(t), result.grid) if cfg.weather else result.truth_grid
         est.append(_milli(mean))
         sd.append(_milli(np.sqrt(var)))
-        e = map_metrics(tg, mean, var, cfg.mapping.dry_threshold).rmse
+        e = float(np.sqrt(((mean - tg) ** 2).mean()))
         rmse.append(round(e, 5) if np.isfinite(e) else None)
-        truth_k.append(_milli(tg))
+        if cfg.weather:
+            truth_k.append(_milli(tg))
     # A reading taken beside an earlier one is a recheck; say why the rover went back.
     again: list[str | None] = []
     near = cfg.survey.candidate_spacing / 2
     for k, r in enumerate(readings):
-        before = [q for q in readings[:k] if np.hypot(q.x - r.x, q.y - r.y) < near]
+        before = [q for q in readings[:k] if math.hypot(q.x - r.x, q.y - r.y) < near]
         if not before:
             again.append(None)
             continue
@@ -118,7 +141,19 @@ def scene_dict(result: "RunResult") -> dict[str, Any]:
         "version": 2,
         "seed": result.seed,
         "policy": result.policy,
-        "field": cfg.field.model_dump(),
+        "field": cfg.field.model_dump(exclude={"geometry_path"}),
+        **(
+            {
+                "boundary_poly": list(lay.boundary.exterior.coords),
+                "obstacles": [
+                    {"kind": o.kind, "polygon": list(o.polygon.exterior.coords)}
+                    for o in lay.obstacles
+                ],
+                "lanes_xy": [list(line.coords) for line in lay.lanes],
+            }
+            if lay.imported
+            else {}
+        ),
         "rover": cfg.rover.model_dump(),
         "probe_time_s": cfg.probe.insertion_time_s,
         "dry_threshold": cfg.mapping.dry_threshold,
@@ -194,11 +229,21 @@ def _physics(cfg: "SimConfig", result: "RunResult", times: list[float]) -> dict[
 
 
 def write_scene(result: "RunResult", out_dir: Path) -> Path:
+    return write_scene_data(scene_dict(result), out_dir)
+
+
+def write_scene_data(
+    data: dict[str, Any], out_dir: Path, *, capture: dict[str, bytes] | None = None
+) -> Path:
+    """Persist a prepared scene atomically, without rebuilding its replay frames."""
     path = out_dir / SCENE
-    payload = json.dumps(scene_dict(result), separators=(",", ":"), allow_nan=False)
+    payload = json.dumps(data, separators=(",", ":"), allow_nan=False)
     tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(payload, encoding="utf-8")
+    raw = payload.encode("utf-8")
+    tmp.write_bytes(raw)
     os.replace(tmp, path)
+    if capture is not None:
+        capture[SCENE] = raw
     return path
 
 

@@ -1,0 +1,41 @@
+# AgriBench v2. One locked input for every field in the submission build.
+version: 2
+saturation_target: 90.0
+alpha: 0.05
+regression_tolerance: 2.0
+bootstrap: 2000
+floor: random
+oracles: [oracle_rmse, oracle_dry]
+baselines: [random, fixed_spacing, greedy_variance_per_cost, spatial_coverage, moisture_seeker, moisturemapper_a1]
+metrics: {rmse: lower, crps: lower, dry_f1: higher}
+public_seeds: {quick: "200-207", full: "200-215"}
+fresh_seeds: {quick: 8, full: 16}
+# Diagnostic targets copied from configs/verdict_rules.yaml. They do not change IQM.
+field_protocol:
+  uniform_mm: 5.0  # fixed comparison treatment, not a prescription
+  rules:
+    max_plant_contacts: 0
+    max_rmse: 0.035
+    min_dry_recall: 0.30
+    min_dry_f1: 0.60
+    min_probe_success: 0.80
+    dry_area_to_judge: 0.01
+tasks:
+  - {name: demo_b30, world: worlds/demo.yaml, budget: 30, deadline_s: 1500, quick: true}
+  - {name: drip_b30, world: worlds/drip_irrigation.yaml, budget: 30, deadline_s: 1800, quick: true}
+  - {name: hard_b30, world: worlds/censored_hard_soil.yaml, budget: 30, deadline_s: 1800, quick: true}
+  - {name: monsoon_b30, world: worlds/monsoon_shower.yaml, budget: 30, deadline_s: 2400, quick: true}
+  - {name: rain_b30, world: worlds/rain_shower.yaml, budget: 30, deadline_s: 1800}
+  - {name: hot_b30, world: worlds/hot_afternoon.yaml, budget: 30, deadline_s: 1500}
+  - {name: cookfarm_b30, world: worlds/cookfarm_fit.yaml, budget: 30, deadline_s: 1800}
+  - {name: kolar_b30, world: worlds/india_kolar_tomato_v3.yaml, budget: 30, deadline_s: 2400, quick: true}
+  - {name: jalgaon_b30, world: worlds/india_jalgaon_banana_v3.yaml, budget: 30, deadline_s: 2400}
+  - {name: sugarcane_b30, world: worlds/india_maharashtra_sugarcane_early_v3.yaml, budget: 30, deadline_s: 2400}
+  - {name: nashik_b30, world: worlds/india_nashik_grapes_v3.yaml, budget: 30, deadline_s: 2400, quick: true}
+  - {name: solapur_b30, world: worlds/india_solapur_pomegranate_v3.yaml, budget: 30, deadline_s: 2400}
+  - {name: v2_b30, world: worlds/rover_v2.yaml, budget: 30, deadline_s: 2400}
+  - {name: v3_b30, world: worlds/rover_v3.yaml, budget: 30, deadline_s: 2400}
+  - {name: v5_b10, world: worlds/rover_v5.yaml, budget: 10, deadline_s: 900, quick: true}
+  - {name: v5_b30, world: worlds/rover_v5.yaml, budget: 30, deadline_s: 2400}
+  - {name: v5_b60, world: worlds/rover_v5.yaml, budget: 60, deadline_s: 3600, quick: true}
+  - {name: v5_b100, world: worlds/rover_v5.yaml, budget: 100, deadline_s: 4800}

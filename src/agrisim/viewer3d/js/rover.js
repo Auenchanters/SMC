@@ -344,6 +344,11 @@ export function buildRover(view) {
   root.add(probe, cartridge, diff, beams.left, beams.right);
   view.scene.add(root);
 
+  return poseAssembly({ root, beams, diff, wheels, probe, cartridge, envUniforms });
+}
+
+// V3 and V5 share the ground plane, pivot, wheel centres and parked probe geometry.
+export function poseAssembly({ root, beams, diff, wheels, probe, cartridge, envUniforms, middle }) {
   const lift = new THREE.Vector3();
   return {
     root,
@@ -367,9 +372,11 @@ export function buildRover(view) {
       diff.rotation.x = Math.atan2(DIM.diff.x * Math.sin(r.left.rel), DIM.diff.yBar);
       for (const w of wheels) w.rotation.z = -(w.userData.left ? here.rollL : here.rollR) / WHEEL_R;
       probe.position.y = -travel * MM;
+      if (middle) middle.position.y = probe.position.y / 2;
       // Lateral rod-only cartridge slides +Y in rover coords (-Z in Three.js) clear of the probe head.
       cartridge.position.z = -cartridgeOpen * DIM.cartridge.slideStrokeMm * MM;
 
+      if (!envUniforms) return;
       envUniforms.uRoverRainWet.value = rainWet;
       envUniforms.uRoverSoilWet.value = THREE.MathUtils.clamp((vwc - 0.15) / 0.24 + rainWet * 0.45, 0, 1);
       envUniforms.uRoverDust.value = THREE.MathUtils.clamp(0.25 + here.dist / 80, 0.25, 1.0);

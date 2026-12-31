@@ -215,13 +215,19 @@ export async function createView(D, qualityName = "medium") {
 
   // Sky and image-based light (HalfFloatType halves CPU/GPU HDR texture RAM vs FloatType).
   const hdr = await new HDRLoader().setDataType(THREE.HalfFloatType).loadAsync(SKY);
-  const { sun: sunInPhoto, horizon } = readSky(hdr.image);
+  // A zero-copy view gives native half-float conversion on supporting browsers.
+  // Keep the original Uint16Array on the GPU texture and on older browsers.
+  const { data } = hdr.image;
+  const pixels = data instanceof Uint16Array && typeof Float16Array !== "undefined"
+    ? { ...hdr.image, data: new Float16Array(data.buffer, data.byteOffset, data.length) }
+    : hdr.image;
+  const { sun: sunInPhoto, horizon } = readSky(pixels);
   hdr.mapping = THREE.EquirectangularReflectionMapping;
   scene.background = hdr;
   scene.backgroundRotation.set(0, SKY_TURN, 0);
   scene.environmentRotation.set(0, SKY_TURN, 0);
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const lightSky = lightingSky(hdr.image, horizon);
+  const lightSky = lightingSky(pixels, horizon);
   scene.environment = pmrem.fromEquirectangular(lightSky).texture;
   lightSky.dispose();
   pmrem.dispose();

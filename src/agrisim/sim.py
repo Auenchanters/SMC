@@ -82,11 +82,17 @@ def world_rngs(seed: int) -> tuple[np.random.Generator, ...]:
     return tuple(np.random.default_rng(s) for s in np.random.SeedSequence(seed).spawn(6))
 
 
+def same_weather_step(cfg: SimConfig, t1: float, t2: float) -> bool:
+    """With identical readings, the map and hidden grid only change on weather ticks."""
+    w = cfg.weather
+    return w is None or int(t1 // w.step_s) == int(t2 // w.step_s)
+
+
 def map_now(
     cfg: SimConfig, grid: GridSpec, readings: Sequence[ProbeReading], t: float
 ) -> tuple[FloatArray, FloatArray]:
     """The rover's map at time t from the readings so far (see weather.current_view)."""
-    mapper = make_mapper(cfg.mapping)
+    mapper = make_mapper(cfg.mapping, cfg.field)
     for r in current_view(readings, cfg.weather, t, cfg.soil.vwc_clip, keep_failed=True):
         mapper.update(r)
     return mapper.estimate(grid)
@@ -96,6 +102,16 @@ def _beside(layout: FieldLayout, graph: LaneGraph, site: ProbeSite, offset: floa
     """A spot `offset` m along the lane from an already-probed site that stays on the lane and
     stem_keepout from every stem: towards the field's middle if allowed, else the other way, else
     the same site again."""
+    if graph.network:
+        line = layout.lanes[site.lane]
+        at = graph.network.along(site)
+        for d in (at + offset, at - offset):
+            if 0 <= d <= line.length:
+                pt = line.interpolate(d)
+                spot = ProbeSite(pt.x, pt.y, site.lane)
+                if layout.site_ok([spot])[0]:
+                    return spot
+        return site
     toward = 1.0 if site.x < (graph.x_west + graph.x_east) / 2 else -1.0
     for sign in (toward, -toward):
         spot = ProbeSite(site.x + sign * offset, site.y, site.lane)
@@ -129,12 +145,15 @@ def _adaptive_legs(
     site_xy = np.array([(s.x, s.y) for s in sites]).reshape(-1, 2)
     if not sites:  # stem_keepout left no site anywhere: nothing to probe, not even a recheck
         return
+    times = np.zeros(len(sites), dtype=int)
+    processed = 0
     for _ in range(probes):
-        times = np.zeros(len(sites), dtype=int)
-        for x, y in probed:
+        # The driver only appends attempts. Count each once, including the fixed first leg.
+        for x, y in probed[processed:]:
             d = np.hypot(site_xy[:, 0] - x, site_xy[:, 1] - y)
             if d.min() < spacing / 2:
                 times[d.argmin()] += 1
+        processed = len(probed)
         visited = times > 0
         if visited.all() and not isinstance(policy, Recheck):
             return
@@ -168,6 +187,8 @@ def run_survey(
     budget = cfg.survey.probe_budget if budget is None else budget
     rng_field, rng_soil, rng_probe, rng_policy, rng_weather, rng_pos = world_rngs(seed)
     layout = FieldLayout.generate(cfg.field, rng_field)
+    if layout.imported and policy in (FIXED_PLUS, "ppo"):
+        raise ValueError("imported geometry requires fixed_spacing or a lane-aware adaptive policy")
     start_soil = SoilTruth.generate(cfg.soil, layout, rng_soil)
     dynamics = None
     if cfg.weather is not None:

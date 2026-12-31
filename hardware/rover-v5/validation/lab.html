@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgriRover V5 · Field engineering</title>
+<style>
+:root{--ink:#122e31;--muted:#476361;--rule:#bacbc7;--green:#00665f;--warn:#a03821}
+*{box-sizing:border-box}
+body{background:#f4f6f2;color:var(--ink);font:16px/1.48 system-ui,sans-serif;margin:0}
+header{background:#102f33;color:white;padding:28px 0 30px}
+main,.head{width:min(1160px,92%);margin:auto}
+header small,h2 small,footer{font:600 12px/1.5 ui-monospace,Consolas,monospace;text-transform:uppercase;letter-spacing:1.4px}
+header small{color:#8bdfcd}
+h1,h2,p{margin:0}
+h1{font-weight:530;font-size:clamp(32px,4.2vw,54px);letter-spacing:-.045em;margin:7px 0;line-height:1.15}
+header p{color:#d3e5e2;max-width:830px}
+section{border-bottom:1px solid var(--rule);padding:28px 0}
+h2{font-size:25px;line-height:1.24;font-weight:580;letter-spacing:-.025em}
+h2 small{display:block;color:var(--green);margin-bottom:6px}
+.layout,.pair{display:grid;grid-template-columns:1.4fr 1fr;gap:32px}
+.pair{grid-template-columns:1fr 1fr}
+aside{padding-top:10px}
+p{color:var(--muted);margin-top:9px}
+label{font-size:13px;color:var(--muted);font-weight:550}
+select{display:block;width:100%;font:500 15px/1.3 system-ui;color:var(--ink);border:1px solid #94a9a3;border-radius:4px;background:white;padding:7px;margin:5px 0 0}
+.inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;margin:16px 0 18px}
+.canvas{background:#112f34;border-radius:6px;overflow:hidden}
+canvas{display:block;width:100%;height:auto}
+.legend{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 18px 16px;color:white;font:13px Consolas,monospace}
+.legend i{flex:1;height:8px;background:linear-gradient(to right,#136884,#36c4aa,#fbe7a3,#ff9356,#d83824)}
+.measure{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;border-top:1px solid var(--rule);padding-top:14px;margin-top:12px}
+.measure b{font-size:clamp(23px,2.4vw,33px);font-weight:550;display:block;letter-spacing:-1px;font-variant-numeric:tabular-nums;line-height:1.18}
+.measure span,figcaption{font-size:14px;color:var(--muted)}
+figcaption{margin-top:10px}
+figure{margin:0}
+.alert,.ok{font-weight:600;color:var(--warn)}
+.ok{color:var(--green)}
+footer{padding:26px 0 35px;color:var(--muted)}
+@media(max-width:800px){.layout,.pair{grid-template-columns:1fr;gap:0}figure{margin-top:18px}.inputs{gap:8px}aside{padding-top:16px}}
+@media print{body{background:white;font-size:13px}section{break-inside:avoid}.pair{grid-template-columns:1fr 1fr;gap:24px}header{print-color-adjust:exact}}
+</style></head><body>
+<header><div class="head"><small>SMC &nbsp; / &nbsp; IDT &nbsp; / &nbsp; Engineering review</small>
+<h1>AgriRover V5 under load</h1>
+<p>Explore the calculated response to a bump, a hot enclosure and a probe pushing into soil. These simulations guide testing. They cannot clear the rover for outdoor operation.</p></div></header>
+<main>
+<section class="layout"><div>
+<h2><small>01 &nbsp; Side plate</small>Will the pivot support flex?</h2>
+<div class="inputs">
+<label>Pivot loading<select id="load"><option>Full moment</option><option>Half moment</option><option>Level reaction</option><option>Side force only</option><option>Reverse moment</option></select></label>
+<label>Plate thickness<select id="gauge"><option value="3">3 mm · model</option><option value="5">5 mm · comparison</option></select></label>
+</div>
+<figure><div class="canvas"><canvas width="1200" height="665" id="mesh" aria-label="Calculated out-of-plane bending stress across the side plate"></canvas>
+<div class="legend"><span>0</span><i></i><span>220 MPa</span></div></div>
+<figcaption>Element-centre von Mises stress. The dashed outline shows the unloaded plate. The view magnifies displacement 8×. The gap at right is the balance-bar opening.</figcaption></figure>
+</div>
+<aside><div class="measure" id="bending"></div>
+<p id="loads"></p><p id="warning"></p>
+<p>The plot assumes the two end edges are fixed. A rigid tunnel wall changes the load path and shortens the free span.</p>
+<div class="measure" id="brace"></div><p>Compare deflection on the two finest grids. Local peak stress still changes as the mesh gets finer. The model omits holes, bolt contact and large deflection.</p></aside>
+</section>
+<div class="pair">
+<section><h2><small>02 &nbsp; Grip</small>Can the tyres hold during a push?</h2>
+<div class="inputs">
+<label>Slope<select id="slope"></select></label>
+<label>Friction coefficient<select id="mu"><option value="0.2">0.20 · low grip</option><option value="0.3">0.30 · intermediate</option><option value="0.45">0.45 · loam assumption</option></select></label>
+<label>Probe force<select id="push"><option>228.8</option><option>240</option><option>107.5</option><option>0</option></select></label>
+<label>Water remaining<select id="water"><option value="1">1 litre</option><option value="0">Empty</option></select></label>
+</div><div class="measure" id="grip"></div><p id="hold"></p>
+<p>The push removes load from the tyres. The probe supplies no lateral restraint. The drive calculation assumes a retracted probe. No safety margin is included.</p></section>
+<section><h2><small>03 &nbsp; Solar heat</small>What if the filter clogs?</h2>
+<div class="inputs">
+<label>Outdoor air, °C<select id="ambient"><option>50</option><option>45</option><option>40</option><option>35</option><option>25</option></select></label>
+<label>Direct sun, W/m²<select id="sun"><option>1000</option><option>600</option><option>0</option></select></label>
+<label>Airflow, m³/h<select id="flow"><option>25</option><option>12.5</option><option>0</option></select></label>
+<label>Solar absorptance<select id="alpha"><option value="0.25">0.25 · white</option><option>0.45</option><option>0.7</option></select></label>
+<label>Cooling efficiency<select id="cooling"><option value="1">Nominal</option><option value="0.7">Reduced by 30%</option></select></label>
+<label>Heat output<select id="power"><option value="1">38 W</option><option value="1.3">49.4 W</option></select></label>
+</div><div class="measure" id="boxes"></div><p id="heat"></p>
+<p>Steady state with sun at 60°. The 75 °C target applies to box surfaces. Battery and chip temperatures need separate sensors.</p></section>
+</div>
+<section><h2><small>04 &nbsp; Terrain</small>How hard does a ridge hit?</h2>
+<div class="pair"><div class="inputs">
+<label>Speed, m/s<select id="speed"><option>0.5</option><option>0.25</option><option>0.75</option></select></label>
+<label>Ridge height, mm<select id="ridge"><option>60</option><option>30</option><option>10</option></select></label>
+<label>Ridge width, mm<select id="span"><option>100</option><option>200</option><option>400</option></select></label>
+<label>Tyre stiffness, N/mm<select id="spring"><option>30</option><option>60</option><option>15</option></select></label>
+<label>Damping ratio<select id="damping"><option>0.25</option><option>0.1</option><option>0.4</option></select></label></div>
+<div><div class="measure" id="ride"></div><p id="impact"></p>
+<p>This single-wheel estimate uses a rolling circle over a smooth ridge. The results depend on assumed stiffness and damping. It excludes rocker coupling, soil deformation and drivetrain losses.</p></div></div></section>
+<footer>V5 engineering study &nbsp; / &nbsp; Numerical screening only &nbsp; / &nbsp; See ROVER_DURABILITY.md for evidence and limits</footer>
+</main>
+<script>
+const data=/*RESULTS*/null;
+const el=id=>document.getElementById(id), num=id=>Number(el(id).value);
+for(let i=0;i<=80;i++) el('slope').add(new Option(i/4+'°',i/4));
+el('slope').value=5;
+function values(id,entries){
+  el(id).innerHTML=entries.map(([label,value])=>'<div><b>'+value+'</b><span>'+label+'</span></div>').join('');
+}
+function message(id,alert,tip){
+  el(id).className=alert?'alert':'ok';
+  el(id).textContent=tip;
+}
+function color(s){
+ const stops=[[19,104,132],[54,196,170],[251,231,163],[255,147,86],[216,56,36]];
+ const u=Math.min(4,s/55),k=Math.min(3,Math.floor(u));
+ return "rgb("+stops[k].map((v,i)=>Math.round(v+(u-k)*(stops[k+1][i]-v))).join(',')+")";
+}
+function draw(load,t){
+ const c=el('mesh').getContext('2d'), m=data.contours, f=m[load];
+ c.clearRect(0,0,1200,665);
+ const scale=(3/t)**3;
+ const project=([x,z],w=0)=>[96+(x+105)*4.05+(z-150)*0.8,596-(z-150)*3.88-(x+105)*0.18-w*8*3.7];
+ const points=m.nodes.map((p,i)=>project(p,f.w[i]*scale));
+ function poly(pts){c.beginPath();for(const p of pts)c.lineTo(...p);c.closePath()}
+ m.cells.forEach((cell,i)=>{
+   poly(cell.map(j=>points[j]));
+   c.fillStyle=c.strokeStyle=color(f.vm[i]*(3/t)**2);
+   c.lineWidth=1.5;c.fill();c.stroke();
+ });
+ c.strokeStyle="#fff";c.lineWidth=2.5;c.setLineDash([8,7]);
+ const border=[[-105,150],[135,150],[135,173],[105,173],[105,257],[135,257],[135,272],[-105,272]];
+ poly(border.map(p=>project(p)));c.stroke();c.setLineDash([]);
+ c.fillStyle='#e5fff9';c.font="24px Consolas, monospace";
+ c.fillText('240 × 122 mm',40,51);c.fillText('2 mm mesh',1000,627);
+}
+function update(){
+ const load=el('load').value,t=num('gauge');
+ const row=(boundary,h)=>data.rows.find(r=>r.t===t&&r.load===load&&r.boundary===boundary&&r.h===h);
+ const p=row("Window",2),b=row("Braced",2),med=row("Window",4);
+ draw(load,t);
+ values('bending',[['Peak deflection',p.w_mm.toFixed(2)+' mm'],['95th percentile stress',p.p95_MPa.toFixed(1)+' MPa'],['Local peak stress',p.max_MPa.toFixed(1)+' MPa'],['Yield / peak stress',p.yield_ratio.toFixed(2)+'×']]);
+ el('loads').textContent=p.N.toFixed(1)+' N side load and '+(p.Nmm/1000).toFixed(1)+' N·m at the pivot. Assumed yield strength is 240 MPa.';
+ const large=p.w_over_t>=.5;
+ message('warning',large||p.yield_ratio<2,large?'Deflection is large relative to thickness. Check with a nonlinear model.':p.yield_ratio<2?'Below the provisional 2× yield screen.':'Verify fasteners, local stress and fatigue before selecting thickness.');
+ values('brace',[['Window, 4 mm mesh',med.w_mm.toFixed(3)+' mm'],['Window, 2 mm mesh',p.w_mm.toFixed(3)+' mm'],['Braced, 2 mm mesh',b.w_mm.toFixed(3)+' mm'],['Braced peak stress',b.max_MPa.toFixed(1)+' MPa']]);
+ const g=data.traction.find(r=>r.water_L===num('water')&&r.mu===num('mu')&&r.slope_deg===num('slope')&&r.push_N===num('push'));
+ values('grip',[['Hold margin',g.hold_N.toFixed(1)+' N'],['Tyre normal load',g.normal_N.toFixed(1)+' N'],['Smaller tip margin',Math.min(g.side_Nm,g.fore_Nm).toFixed(1)+' N·m'],['Drive margin',g.drive_reserve_N.toFixed(1)+' N']]);
+ message('hold',!g.parked||g.drive_reserve_N<0,!g.parked?'The force or moment balance fails during the stop.':g.drive_reserve_N<0?'Insufficient traction to drive uphill.':'Positive calculated hold and drive margins. Test on measured soil.');
+ const box=data.thermal.find(r=>r.angle===60&&['ambient','sun','flow','alpha','power','cooling'].every(k=>num(k)===r[k]));
+ values('boxes',[['Compute box',box.compute.toFixed(1)+' °C'],['Motor drive box',box.drives.toFixed(1)+' °C']]);
+ message('heat',box.margin<5,(box.margin<0?'Above target by ':'Below target by ')+Math.abs(box.margin).toFixed(1)+' °C.'+(box.margin>=0&&box.margin<5?' Less than the 5 °C design margin.':''));
+ const r=data.ride.find(s=>s.speed_m_s===num('speed')&&s.ridge_mm===num('ridge')&&s.width_mm===num('span')&&s.k_N_mm===num('spring')&&s.zeta===num('damping'));
+ values('ride',[['Peak / static force',r.peak_ratio.toFixed(2)+'×'],['Total loss of contact force',r.unloaded_ms.toFixed(1)+' ms']]);
+ message('impact',r.peak_ratio>3||r.unloaded_ms>0,(r.peak_ratio>3?'Above':'Within')+' the original 3× wheel-load assumption.'+(r.unloaded_ms?' Contact force reaches zero.':''));
+}
+document.addEventListener('change',update);
+update();
+</script></body></html>

@@ -91,6 +91,11 @@ def version() -> None:
 @app.command()
 def run(
     config: ConfigOpt,
+    store: Annotated[
+        Path | None, typer.Option(dir_okay=False, help="Optional field archive")
+    ] = None,
+    farm: str = "local",
+    field: str | None = None,
     seed: Annotated[int, typer.Option(min=0, help="Run seed")] = 0,
     rerun: Annotated[bool, typer.Option("--rerun", help="Open a Rerun viewer, save .rrd")] = False,
     budget: Annotated[int | None, typer.Option(help="Probe budget (default: config)")] = None,
@@ -159,6 +164,8 @@ def run(
         from agrisim.view3d import write_scene
 
         write_scene(result, out_dir)
+    if store:
+        _archive(store, out_dir, farm, field or config.stem)
     if view:
         _serve(out_dir, True, 0)
 
@@ -206,6 +213,11 @@ def bench(
         raise typer.BadParameter(f"unknown strategies {sorted(unknown)}; choose from {STRATEGIES}")
     if budget < 1:
         raise typer.BadParameter("--budget must be at least 1")
+    canonical = ["fixed_spacing" if s == "full_coverage" else s for s in names]
+    if len(set(canonical)) != len(canonical):
+        raise typer.BadParameter(
+            "duplicate strategies, including aliases", param_hint="--strategies"
+        )
     seed_list = _seeds(seeds)
     cfg = _load(config)
     out_dir = new_dir(_out_root(out), f"bench_{datetime.now(UTC):%Y%m%dT%H%M%SZ}")
@@ -270,7 +282,7 @@ def suite(
     import secrets
     from datetime import UTC, datetime
 
-    from pydantic import ValidationError
+    import yaml
 
     from agrisim import suite as sb
     from agrisim.io import new_dir
@@ -282,18 +294,33 @@ def suite(
         raise typer.BadParameter(f"use one of {sorted(sb.FAIL_ON)}", param_hint="--fail-on")
     if not (suite_dir / "suite.yaml").is_file():
         raise typer.BadParameter(f"{suite_dir} has no suite.yaml", param_hint="--suite")
-    if write_lock:
-        typer.echo(f"wrote {sb.write_lock(suite_dir)}")
-        return
-    try:
-        spec, sol = sb.load_suite(suite_dir), sb.load_solution(solution)
-    except (ValidationError, OSError) as exc:
-        raise typer.BadParameter(str(exc)) from None
+    if write_lock and update_baseline:
+        raise typer.BadParameter("write-lock and update-baseline are separate operations")
+    if not write_lock and (issues := sb.lock_problems(suite_dir)):
+        typer.echo("HARD FAIL: " + "; ".join(issues), err=True)
+        raise typer.Exit(1)
     key = fresh_key or secrets.token_hex(8)
+    base_path = suite_dir / "baseline.json"
     try:
+        spec = sb.load_suite(suite_dir)
+        if write_lock:
+            typer.echo(f"wrote {sb.write_lock(suite_dir)}")
+            return
+        sol = sb.load_solution(solution)
         only = [x.strip() for x in tasks.split(",") if x.strip()]
+        if tasks and len(only) != len(tasks.split(",")):
+            raise ValueError("empty task in --tasks")
         plan = sb.plan_jobs(spec, suite_dir, sol, tier_, key, _ppo_fits, only)
-    except ValueError as exc:
+        old = sb.read_baseline(base_path, spec)
+        if old:
+            for name, seeds in plan.seeds.items():
+                previous = set(old["tasks"].get(name, {}).get("seeds", []))
+                public = set(seeds["public"])
+                if not update_baseline and len(previous & public) < 5:
+                    raise ValueError(f"baseline.json needs at least five paired seeds for {name}")
+                if update_baseline and not previous <= public:
+                    raise ValueError("use the full tier to avoid dropping baseline seeds")
+    except (ValueError, TypeError, OSError, yaml.YAMLError) as exc:
         raise typer.BadParameter(str(exc)) from None
     out_dir = new_dir(_out_root(out), f"suite_{datetime.now(UTC):%Y%m%dT%H%M%SZ}")
     typer.echo(f"agribench v{spec.version} {tier}: {len(plan.jobs)} runs on {workers} worker(s)")
@@ -304,24 +331,38 @@ def suite(
             typer.echo(f"  {done}/{total} runs", err=True)
 
     rows = sb.run_jobs(plan.jobs, workers, progress)
-    base_path = suite_dir / "baseline.json"
-    old = json.loads(base_path.read_text(encoding="utf-8")) if base_path.is_file() else None
     meta = {
         "commit": _commit(),
         "fresh_key": key,
         "created_utc": f"{datetime.now(UTC):%Y-%m-%dT%H:%M:%SZ}",
         "lock_problems": sb.lock_problems(suite_dir),
     }
-    report = sb.analyse(spec, sol, tier_, plan, rows, old, meta)
     sb.write_rows(rows, out_dir / "rows.csv")
-    (out_dir / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
+    try:
+        report = sb.analyse(spec, sol, tier_, plan, rows, old, meta)
+    except ValueError as exc:
+        typer.echo(f"HARD FAIL: {exc}", err=True)
+        raise typer.Exit(1) from None
+    (out_dir / "report.json").write_text(
+        json.dumps(sb.json_ready(report), indent=1, allow_nan=False), encoding="utf8"
+    )
     text = sb.report_markdown(report)
     (out_dir / "report.md").write_text(text, encoding="utf-8")
     (out_dir / "brief.md").write_text(sb.agent_brief(report), encoding="utf-8")  # what to improve
     typer.echo(text)
+    if update_baseline and sb.fails(report["status"], "hard"):
+        typer.echo("Refusing to record a failed or regressed baseline.", err=True)
+        raise typer.Exit(1)
     if update_baseline:
         new = sb.baseline_from(rows, spec, sol, meta, old)
-        base_path.write_text(json.dumps(new, indent=1) + "\n", encoding="utf-8")
+        tmp = base_path.with_name(f".baseline-{secrets.token_hex(8)}.tmp")
+        try:
+            tmp.write_text(
+                json.dumps(new, indent=1, allow_nan=False) + "\n", encoding="utf8", newline="\n"
+            )
+            tmp.replace(base_path)
+        finally:
+            tmp.unlink(missing_ok=True)
         typer.echo(f"wrote {base_path}")
     typer.echo(f"wrote {out_dir}")
     if sb.fails(report["status"], fail_on):
@@ -336,15 +377,30 @@ def gate(
     """Exit 1 if a finished agribench report fails at this level (for CI)."""
     import json
 
-    from agrisim.suite import FAIL_ON, STATUS_TEXT, fails
+    from agrisim.suite import FAIL_ON, STATUS_TEXT, fails, gate_status
 
     if fail_on not in FAIL_ON:
         raise typer.BadParameter(f"use one of {sorted(FAIL_ON)}", param_hint="--fail-on")
     try:
-        status = json.loads(report.read_text(encoding="utf-8"))["status"]
+        data = json.loads(report.read_text(encoding="utf-8"))
+        status = gate_status(data["gates"])
+        if (
+            status != data["status"]
+            or not isinstance(data["tasks"], dict)
+            or not data["tasks"]
+            or not isinstance(data["suite"], str)
+            or not data["suite"].startswith("agribench v")
+            or data["tier"] not in ("quick", "full")
+        ):
+            raise ValueError("incomplete report or inconsistent gate result")
         text = STATUS_TEXT[status]
-    except (ValueError, TypeError, KeyError):  # bad JSON or not UTF-8, wrong shape, unknown status
-        msg = f"{report} is not an agrisim suite report.json (no known status)"
+    except (
+        ValueError,
+        TypeError,
+        KeyError,
+        OSError,
+    ):  # bad JSON or not UTF-8, wrong shape, unknown status
+        msg = f"{report} is not an agrisim suite report.json (malformed or inconsistent gates)"
         raise typer.BadParameter(msg, param_hint="REPORT") from None
     typer.echo(text)
     if fails(status, fail_on):
@@ -419,13 +475,18 @@ def calibrate(
         typer.Option("--lab", exists=True, dir_okay=False, help="Optional paired lab CSV"),
     ] = None,
     extends: Annotated[
-        str, typer.Option(help="Base YAML referenced by generated scenario")
-    ] = "../demo.yaml",
+        str | None,
+        typer.Option(help="Explicit relative YAML reference instead of embedding the base"),
+    ] = None,
+    base_config: Annotated[
+        Path | None,
+        typer.Option(exists=True, dir_okay=False, help="Profile to embed (default demo)"),
+    ] = None,
     out: Annotated[Path, typer.Option(help="Output folder for calibration files")] = Path(
         "runs/calibration"
     ),
 ) -> None:
-    """Ingest real probe/lab CSVs and emit calibration.json + a MEASURED scenario YAML."""
+    """Fit a single depth from probes and paired reference values or net soil masses."""
     from agrisim.calibrate import (
         calibrate_field,
         write_calibrated_scenario_yaml,
@@ -438,8 +499,21 @@ def calibrate(
         raise typer.BadParameter(str(exc)) from None
     out_dir = _out_root(out)
     out_dir.mkdir(parents=True, exist_ok=True)
+    if extends is not None and base_config is not None:
+        raise typer.BadParameter("choose either --extends or --base-config")
+    try:
+        if extends is None:
+            base = _load(base_config or Path(__file__).resolve().parents[2] / "configs/demo.yaml")
+            cal_yaml = write_calibrated_scenario_yaml(
+                report, out_dir / "calibrated.yaml", base=base
+            )
+        else:
+            cal_yaml = write_calibrated_scenario_yaml(
+                report, out_dir / "calibrated.yaml", extends=extends
+            )
+    except (ValueError, OSError) as exc:
+        raise typer.BadParameter(str(exc)) from None
     cal_json = write_calibration_json(report, out_dir / "calibration.json")
-    cal_yaml = write_calibrated_scenario_yaml(report, out_dir / "calibrated.yaml", extends=extends)
     v = report.variogram
     typer.echo(
         f"readings       {report.n_readings_dedup} dedup ({v.n_valid} valid, {v.n_failed} failed)"
@@ -478,18 +552,27 @@ def irrigate(
     z_alpha: Annotated[
         float, typer.Option(min=0.0, max=3.0, help="Uncertainty conservatism multiplier")
     ] = 1.0,
+    responses: Annotated[Path | None, typer.Option(exists=True, dir_okay=False)] = None,
+    language: Annotated[
+        str | None, typer.Option(help="Write an inspection note (en, kn, mr, hi, te)")
+    ] = None,
     emitter_lph: Annotated[
-        float, typer.Option(min=0.1, max=20.0, help="Drip emitter flow (L/h)")
-    ] = 1.0,
+        float | None, typer.Option(min=0.1, max=20.0, help="Override scenario emitter flow (L/h)")
+    ] = None,
+    emitter_spacing: Annotated[
+        float | None, typer.Option(min=0.01, max=10.0, help="Override emitter spacing (m)")
+    ] = None,
 ) -> None:
     """Compute per-zone irrigation_plan.csv, valve_schedule.json, and offline water regret."""
     import json
 
     import numpy as np
 
+    from agrisim.advisor import INSPECTION_TEXT, inspection_note
     from agrisim.field import FieldLayout
     from agrisim.irrigation import (
         build_irrigation_plan,
+        emitter_faults,
         evaluate_water_regret,
         write_irrigation_plan_csv,
         write_valve_schedule_json,
@@ -519,9 +602,29 @@ def irrigate(
         z_alpha=z_alpha,
         segments_per_row=segments,
     )
+    if language is not None and language not in INSPECTION_TEXT:
+        raise typer.BadParameter("choose en, kn, mr, hi or te", param_hint="--language")
+    tickets = None
+    if responses:
+        try:
+            tickets = emitter_faults(responses)
+        except (KeyError, TypeError, ValueError, OSError) as exc:
+            raise typer.BadParameter(str(exc), param_hint="--responses") from None
+        (run_dir / "fault_tickets.json").write_text(json.dumps(tickets, indent=2), encoding="utf-8")
+        typer.echo(f"inspection flags {len(tickets)}")
+    if language:
+        try:
+            note = inspection_note(language, plan, run_dir / "probes.csv", tickets)
+        except (KeyError, TypeError, ValueError, OSError) as exc:
+            raise typer.BadParameter(str(exc)) from None
+        (run_dir / f"inspection_{language}.txt").write_text(note, encoding="utf-8")
     csv_path = write_irrigation_plan_csv(plan, run_dir / "irrigation_plan.csv")
     json_path = write_valve_schedule_json(
-        plan, run_dir / "valve_schedule.json", emitter_l_per_h=emitter_lph
+        plan,
+        run_dir / "valve_schedule.json",
+        cfg=cfg,
+        emitter_l_per_h=emitter_lph,
+        emitter_spacing_m=emitter_spacing,
     )
     typer.echo(
         f"irrigation     {plan.zones_to_irrigate}/{len(plan.zones)} zones, "
@@ -649,6 +752,177 @@ def doctor(
     typer.echo(format_doctor_report(report, as_json=as_json))
     if not report.ok:
         raise typer.Exit(1)
+
+
+@app.command()
+def walk(
+    config: ConfigOpt,
+    readings: Annotated[Path | None, typer.Option(exists=True, dir_okay=False)] = None,
+    budget: Annotated[int, typer.Option(min=1, max=500)] = 30,
+    seed: Annotated[int, typer.Option(min=0)] = 7,
+) -> None:
+    """Suggest the next handheld probe coordinate. Append a reading to the CSV and rerun."""
+    from agrisim.calibrate import load_readings_csv
+    from agrisim.walk import next_stop
+
+    cfg = _load(config)
+    try:
+        rows = load_readings_csv(readings) if readings else []
+        site = next_stop(cfg, rows, budget, seed)
+    except (OSError, ValueError) as exc:
+        raise typer.BadParameter(str(exc)) from None
+    if site is None:
+        typer.echo("Walk complete. Budget reached or all candidate sites visited.")
+    else:
+        typer.echo(
+            f"Stop {len(rows) + 1}/{budget}  x={site.x:.3f} m  y={site.y:.3f} m  "
+            f"lane {site.lane + 1} from the south. Verify clearance on site."
+        )
+
+
+digitize = typer.Typer(no_args_is_help=True)
+app.add_typer(digitize, name="digitize", help="Build and verify simulation inputs.")
+
+
+@digitize.command("priors")
+def digitize_priors(
+    config: ConfigOpt,
+    out: Annotated[Path, typer.Option()],
+    power: Path | None = None,
+    lat: float | None = None,
+    lon: float | None = None,
+    end: str | None = None,
+) -> None:
+    """Spin up a profile from 14 days of hourly NASA POWER data or a saved response."""
+    import json
+    from datetime import date
+
+    from agrisim.farm2sim.priors import fetch, priors
+
+    try:
+        if power:
+            data = json.loads(power.read_text(encoding="utf8"))
+        elif lat is not None and lon is not None and end:
+            data = fetch(lat, lon, date.fromisoformat(end))
+        else:
+            raise ValueError("give --power file.json or --lat, --lon and --end YYYY-MM-DD")
+        typer.echo(priors(_load(config), data, out))
+    except (OSError, KeyError, ValueError, TypeError) as exc:
+        raise typer.BadParameter(str(exc)) from None
+
+
+@digitize.command("build")
+def digitize_build(
+    config: ConfigOpt,
+    image: Annotated[Path, typer.Option(exists=True, dir_okay=False)],
+    out: Annotated[Path, typer.Option()],
+    gsd: Annotated[float, typer.Option()],
+    epsg: Annotated[int, typer.Option()],
+    east: Annotated[float, typer.Option()],
+    north: Annotated[float, typer.Option()],
+    terrain: Path | None = None,
+) -> None:
+    """Compile horizontal crop rows from north-up RGB. Supply SW origin and metres per pixel."""
+    from agrisim.farm2sim.package import build
+
+    try:
+        typer.echo(build(_load(config), image, out, gsd, epsg, east, north, terrain))
+        typer.echo("Simulation only. See audit_report.json and verify obstacles separately.")
+    except (OSError, KeyError, ValueError, TypeError) as exc:
+        raise typer.BadParameter(str(exc)) from None
+
+
+@digitize.command("check")
+def digitize_check(folder: Path) -> None:
+    """Validate a compiled world and check its asset hashes."""
+    from agrisim.farm2sim.package import check
+
+    try:
+        check(folder)
+        typer.echo("Package integrity OK. See audit_report.json for separate terrain results.")
+    except (OSError, KeyError, ValueError, TypeError) as exc:
+        raise typer.BadParameter(str(exc)) from None
+
+
+db_app = typer.Typer(no_args_is_help=True)
+app.add_typer(db_app, name="db", help="Manage the optional offline field archive.")
+ArchiveOpt = Annotated[Path, typer.Option("--store", dir_okay=False)]
+
+
+def _archive(store: Path, folder: Path, farm: str, field: str) -> None:
+    import sqlite3
+
+    import yaml
+
+    from agrisim.archive import archive_run
+
+    try:
+        typer.echo(archive_run(store, folder, farm, field))
+    except (ValueError, TypeError, OSError, KeyError, sqlite3.Error, yaml.YAMLError) as exc:
+        raise typer.BadParameter(str(exc)) from None
+
+
+@db_app.command("migrate")
+def db_migrate(store: ArchiveOpt) -> None:
+    """Initialise the field archive."""
+    from agrisim.archive import connect
+
+    with connect(store):
+        typer.echo("Archive schema version 1")
+
+
+@db_app.command("backup")
+@db_app.command("restore")
+def db_copy(store: ArchiveOpt, out: Annotated[Path, typer.Option("--out")]) -> None:
+    """Copy a local archive and indexed files to a fresh folder and verify every hash."""
+    import sqlite3
+
+    from agrisim.archive import copy_archive
+
+    try:
+        typer.echo(copy_archive(store, out))
+    except (ValueError, OSError, sqlite3.Error) as exc:
+        raise typer.BadParameter(str(exc)) from None
+
+
+@db_app.command("verify")
+def db_verify(store: ArchiveOpt) -> None:
+    """Check the local archive and its indexed file hashes."""
+    import sqlite3
+
+    from agrisim.archive import verify
+
+    try:
+        bad = verify(store)
+    except (ValueError, OSError, sqlite3.Error) as exc:
+        raise typer.BadParameter(str(exc)) from None
+    if bad:
+        typer.echo("\n".join(bad))
+        raise typer.Exit(1)
+    typer.echo("Archive integrity OK")
+
+
+@app.command("import")
+def import_run(
+    folder: Annotated[Path, typer.Argument(exists=True, file_okay=False)],
+    store: ArchiveOpt,
+    farm: str = "local",
+    field: str | None = None,
+) -> None:
+    """Archive one run or a directory of simulation runs. Repeated imports are idempotent."""
+    runs = (
+        [folder]
+        if (folder / "metrics.json").exists()
+        else [
+            p.parent
+            for p in sorted(folder.rglob("metrics.json"))
+            if (p.parent / "probes.csv").is_file()
+        ]
+    )
+    if not runs:
+        raise typer.BadParameter("no simulation runs found")
+    for run_dir in runs:
+        _archive(store, run_dir, farm, field or run_dir.name)
 
 
 if __name__ == "__main__":

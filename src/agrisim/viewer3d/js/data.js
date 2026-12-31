@@ -92,10 +92,12 @@ export async function loadSurvey(url) {
   // Probe stops: the rover stands still for `ins` seconds and the reading is final at probe.t.
   // One dry cycle of the hardware model (21.3 s in rover-v3) is played over that window.
   const ins = S.probe_time_s;
-  const C = cycle();
+  const v5 = S.rover?.visual_model === "v5" ? await import("./v5-cycle.js") : null;
+  const C = v5?.timing ?? cycle();
+  const probePosition = v5?.probePosition ?? probeAt;
   const stops = S.probes.map((p, i) => ({ ...p, i, start: p.t - ins, reveal: p.t - ins + (ins * C.t3) / C.t6 }));
   function stopAt(t) {
-    for (const s of stops) if (t >= s.start && t < s.t) return { stop: s, ...probeAt(((t - s.start) / ins) * C.t6) };
+    for (const s of stops) if (t >= s.start && t < s.t) return { stop: s, ...probePosition(((t - s.start) / ins) * C.t6) };
     return null;
   }
 

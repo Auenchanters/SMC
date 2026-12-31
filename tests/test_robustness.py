@@ -288,7 +288,7 @@ def test_23_configs_that_extend_each_other_are_refused(tmp_path: Path) -> None:
     res = CliRunner().invoke(app, ["run", "--config", str(tmp_path / "a.yaml"), "--seed", "1"])
     assert res.exit_code == 2 and "extend each other in a loop" in _flat(res.output)
     res = CliRunner().invoke(app, ["run", "--config", str(tmp_path / "c.yaml"), "--seed", "1"])
-    assert res.exit_code == 2 and "one file name" in _flat(res.output)
+    assert res.exit_code == 2 and "extend each other in a loop" in _flat(res.output)
 
 
 def test_24_weather_settings_that_would_exhaust_memory_are_refused() -> None:

@@ -1,4 +1,6 @@
 runs/
+/data/
+/worlds/
 .venv/
 __pycache__/
 *.py[cod]

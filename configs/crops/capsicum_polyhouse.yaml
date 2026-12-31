@@ -1,0 +1,29 @@
+# V3 FAIL. PolyRover concept. The side arm and bed height are not modelled.
+# PRIOR: India dossier 02, sections 2 and 3. All dimensions require field checks.
+extends: [../scenarios/rover_v3.yaml, ../soils/red_sandy_loam_alfisol.yaml]
+field:
+  length_x: 40.0  # PLACEHOLDER: calibrate
+  width_y: 24.0  # PLACEHOLDER: calibrate
+  headland: 2.5  # PLACEHOLDER: calibrate
+  row_spacing: 0.95  # PLACEHOLDER: calibrate
+  plant_spacing: 0.45  # PLACEHOLDER: calibrate
+  canopy_radius_min: 0.2  # PLACEHOLDER: calibrate
+  canopy_radius_max: 0.25  # PLACEHOLDER: calibrate
+  stem_keepout: 0.15  # PLACEHOLDER: calibrate
+  plant_dropout_prob: 0.03  # PLACEHOLDER: calibrate
+mapping:
+  dry_threshold: 0.188  # PLACEHOLDER: calibrate
+weather:
+  physical:
+    crop_coefficient: 1.05  # PLACEHOLDER: calibrate
+    depletion_fraction: 0.3  # PLACEHOLDER: calibrate
+    irrigation:
+      - start_s: 300  # PLACEHOLDER: calibrate
+        duration_s: 1800  # PLACEHOLDER: calibrate
+        emitter_l_per_h: 2.0  # PLACEHOLDER: calibrate
+        emitter_spacing: 0.45  # PLACEHOLDER: calibrate
+        strip_half_width: 0.18  # PLACEHOLDER: calibrate
+rover:
+  width: 0.25  # PLACEHOLDER: calibrate
+  length: 0.45  # PLACEHOLDER: calibrate
+  safety_margin: 0.035  # PLACEHOLDER: calibrate

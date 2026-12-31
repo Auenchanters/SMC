@@ -17,7 +17,7 @@ AgriRover V3 drives the lanes of a simulated tomato field without touching the p
 soil moisture, rebuilds a moisture map with its uncertainty, and generates per-zone drip
 irrigation plans and valve schedules.
 
-- **Simulator (`/`)**: run any of the 9 field scenarios (`demo.yaml`, `rover_v3.yaml`, drip, rain, monsoon, hard soil, Cook Farm) with live 3D replay and irrigation summaries.
+- **Simulator (`/`)**: run any of the 15 field scenarios, including five simulated India profiles (`demo.yaml`, `rover_v3.yaml`, `rover_v5.yaml`, drip, rain, monsoon, hard soil, Cook Farm) with live 3D replay and irrigation summaries.
 - **Console (`/console`)**: inspect saved runs, 2x2 moisture maps, verdict rules, and download `probes.csv`, `irrigation_plan.csv`, or `valve_schedule.json`.
 
 Source repository, India real-data R&D dossier (`docs/india_farm2sim_rd/`), and documentation:

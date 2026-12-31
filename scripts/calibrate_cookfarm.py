@@ -62,7 +62,9 @@ def load(path: Path) -> tuple[dict[str, np.ndarray], np.ndarray, np.ndarray, dic
         path.parent.mkdir(parents=True, exist_ok=True)
         with urllib.request.urlopen(URL, timeout=60) as resp:
             path.write_bytes(resp.read())
-    cf = rdata.read_rda(path)["cookfarm"]
+    # An R Date is days since the Unix epoch. Keep that unit for the joins below.
+    constructors = dict(rdata.conversion.DEFAULT_CLASS_MAP, Date=lambda values, attrs: values)
+    cf = rdata.read_rda(path, constructor_dict=constructors)["cookfarm"]
     w = cf["weather"].sort_values("Date")
     days = w["Date"].to_numpy().astype(int)
     doy = np.array(
@@ -80,8 +82,13 @@ def load(path: Path) -> tuple[dict[str, np.ndarray], np.ndarray, np.ndarray, dic
     series = {}
     for sid, g in r.groupby("SOURCEID"):
         s = np.full(len(days), np.nan)
-        idx = np.searchsorted(days, g["Date"].to_numpy().astype(int))
+        dates = g["Date"].to_numpy().astype(int)
+        idx = np.searchsorted(days, dates)
+        if np.any(idx == days.size) or not np.array_equal(days[idx], dates):
+            raise ValueError(f"{sid} has readings without corresponding weather dates")
         s[idx] = g["Port1VW"].to_numpy()
+        # R's NA is a signalling NaN. Normalise it before any NumPy arithmetic.
+        s[np.isnan(s)] = np.nan
         series[str(sid)] = s
     prof = cf["profiles"].groupby("SOURCEID").first()
     xy = {str(k): (float(v["Easting"]), float(v["Northing"])) for k, v in prof.iterrows()}
@@ -147,7 +154,8 @@ def fit(name: str, obs: list[np.ndarray], rain: np.ndarray, et0: np.ndarray) -> 
             ok = ~np.isnan(o)
             first = int(np.flatnonzero(ok)[0])
             sim = run(x, o[first], rain[first + 1 :], et0[first + 1 :])
-            parts.append((sim - o[first + 1 :])[ok[first + 1 :]])
+            valid = ok[first + 1 :]
+            parts.append(sim[valid] - o[first + 1 :][valid])
         return np.concatenate(parts)
 
     best = None
@@ -166,7 +174,8 @@ def rmse(name: str, x: np.ndarray, o: np.ndarray, rain: np.ndarray, et0: np.ndar
     ok = ~np.isnan(o)
     first = int(np.flatnonzero(ok)[0])
     sim = MODELS[name][0](x, o[first], rain[first + 1 :], et0[first + 1 :])
-    return float(np.sqrt(np.mean((sim - o[first + 1 :])[ok[first + 1 :]] ** 2)))
+    valid = ok[first + 1 :]
+    return float(np.sqrt(np.mean((sim[valid] - o[first + 1 :][valid]) ** 2)))
 
 
 def variogram(xy: np.ndarray, z: np.ndarray, edges: np.ndarray) -> np.ndarray:

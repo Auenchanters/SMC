@@ -35,9 +35,10 @@ from scipy import stats
 
 from agrisim.bench import full_speed, mean_ci95, parse_seeds
 from agrisim.config import SimConfig, load
+from agrisim.field_score import FieldProtocol, field_scores, summarise_field
 from agrisim.metrics import ORACLES, crps_gaussian, dry_f1, truth_on_grid
 from agrisim.policies import LEARNED, STRATEGIES
-from agrisim.sim import RunResult, map_now, run_survey
+from agrisim.sim import RunResult, map_now, run_survey, same_weather_step
 
 FloatArray = npt.NDArray[np.float64]
 Tier = Literal["quick", "full"]
@@ -62,7 +63,7 @@ class _Spec(BaseModel):
 
 
 class TaskSpec(_Spec):
-    name: str
+    name: str = Field(min_length=1, pattern=r"^[a-zA-Z0-9_.-]+$")
     world: str  # path relative to the suite folder
     budget: PositiveInt
     deadline_s: PositiveFloat
@@ -83,9 +84,21 @@ class SuiteSpec(_Spec):
     public_seeds: dict[Tier, str]
     fresh_seeds: dict[Tier, PositiveInt]
     tasks: tuple[TaskSpec, ...]
+    field_protocol: FieldProtocol | None = None
 
     @model_validator(mode="after")
     def _check(self) -> Self:
+        if not self.tasks or not self.metrics:
+            raise ValueError("at least one task and one metric are required")
+        for split in ("quick", "full"):
+            if split not in self.public_seeds or split not in self.fresh_seeds:
+                raise ValueError(f"missing seeds for {split}")
+            if any(s >= 2**31 for s in parse_seeds(self.public_seeds[split])):
+                raise ValueError("public seeds overlap the fresh seed range")
+        if len(set(self.baselines)) != len(self.baselines):
+            raise ValueError("duplicate baselines")
+        if len(set(self.oracles)) != len(self.oracles):
+            raise ValueError("duplicate oracles")
         known = {*STRATEGIES, LEARNED}
         bad = [s for s in (*self.baselines, self.floor) if s not in known]
         bad += [s for s in self.oracles if s not in ORACLES]
@@ -150,8 +163,13 @@ def lock_problems(root: Path) -> list[str]:
     lock = root / "LOCK.json"
     if not lock.is_file():
         return ["LOCK.json missing"]
-    want: dict[str, str] = json.loads(lock.read_text(encoding="utf-8"))
-    have = lock_digest(root)
+    try:
+        want = json.loads(lock.read_text(encoding="utf-8"))
+        if not isinstance(want, dict) or not all(isinstance(v, str) for v in want.values()):
+            return ["LOCK.json must contain file digests"]
+        have = lock_digest(root)
+    except (OSError, ValueError) as exc:
+        return [f"cannot verify LOCK.json: {exc}"]
     out = []
     for name in sorted(set(want) | set(have)):
         if name not in have:
@@ -190,7 +208,7 @@ def entry_config(world: SimConfig, sol: Solution) -> SimConfig:
     return SimConfig.model_validate(data)
 
 
-Job = tuple[str, str, int, str, SimConfig, int, float, float, Path | None]
+Job = tuple[str, str, int, str, SimConfig, int, float, float, Path | None, FieldProtocol | None]
 
 
 @dataclass(frozen=True)
@@ -215,6 +233,10 @@ def plan_jobs(
     CLI passes it in); without it, ppo is skipped. `only`: run just these tasks of the tier
     (CI runs the full tier as one job per task).
     """
+    if len(set(only)) != len(only):
+        raise ValueError("duplicate tasks")
+    if tier == "quick" and (outside := set(only) & {t.name for t in spec.tasks if not t.quick}):
+        raise ValueError(f"tasks {sorted(outside)} require the full tier")
     if unknown := set(only) - {t.name for t in spec.tasks}:
         raise ValueError(f"unknown tasks {sorted(unknown)}")
     public = parse_seeds(spec.public_seeds[tier])
@@ -243,7 +265,20 @@ def plan_jobs(
         world_path = (root_resolved / raw_world).resolve()
         if not world_path.is_relative_to(root_resolved):
             raise ValueError(f"task world path escapes suite root: {task.world!r}")
+        if world_path.parent != root_resolved / "worlds" or world_path.suffix != ".yaml":
+            raise ValueError(f"world must be a locked worlds/*.yaml file: {task.world}")
         world = load(world_path)
+        if spec.field_protocol and (
+            "extends" in _yaml(world_path)
+            or any(
+                (
+                    world.field.geometry_path,
+                    world.soil.initial_grid_path,
+                    world.mapping.covariates_path,
+                )
+            )
+        ):
+            raise ValueError(f"{task.world} must be a self-contained snapshot")
         entry = entry_config(world, sol)
         threshold = world.mapping.dry_threshold  # scoring uses the frozen world's threshold
         seeds[task.name] = {
@@ -260,6 +295,8 @@ def plan_jobs(
             runs.append((name, name, world))
         if sol.strategy == LEARNED and not (model and ppo_ok and ppo_ok(model, entry)):
             raise ValueError(f"{task.name}: the entry is ppo but no model fits this world")
+        if not any(label != CANDIDATE and label not in spec.oracles for label, _, _ in runs):
+            raise ValueError(f"{task.name} needs a comparison strategy other than the entry")
         for split, split_seeds in seeds[task.name].items():
             for seed in split_seeds:
                 for label, strategy, cfg in runs:
@@ -275,6 +312,7 @@ def plan_jobs(
                             task.deadline_s,
                             threshold,
                             m,
+                            spec.field_protocol,
                         )
                     )
     if not jobs:
@@ -301,19 +339,26 @@ class SuiteRow:
     plant_contacts: int  # over the whole mission
     compute_s: float  # wall clock; not deterministic
     error: str = ""
+    field: dict[str, float] | None = None
 
 
-def score_at_deadline(res: RunResult, deadline: float, threshold: float) -> dict[str, float]:
+def score_at_deadline(
+    res: RunResult, deadline: float, threshold: float, protocol: FieldProtocol | None = None
+) -> dict[str, float]:
     """The map from the readings taken by the deadline, scored against the truth then."""
     cfg = res.cfg
     readings = [r for r in res.readings if r.t <= deadline]
-    mean, var = map_now(cfg, res.grid, readings, deadline)
+    if len(readings) == len(res.readings) and same_weather_step(cfg, res.times[-1], deadline):
+        mean, var = res.mean, res.var
+        truth = res.truth_grid
+    else:
+        mean, var = map_now(cfg, res.grid, readings, deadline)
+        truth = truth_on_grid(res.truth_at(deadline), res.grid)
     mean = np.where(np.isfinite(mean), mean, cfg.soil.mean_vwc)  # no readings: the prior
     var = np.where(np.isfinite(var), var, cfg.soil.std_vwc**2)
-    truth = truth_on_grid(res.truth_at(deadline), res.grid)
     err = mean - truth
     rmse, bias = float(np.sqrt((err**2).mean())), float(err.mean())
-    return {
+    scores: dict[str, float] = {
         "rmse": rmse,
         "bias": bias,
         "ubrmse": math.sqrt(max(rmse**2 - bias**2, 0.0)),  # SMAP / ISMN convention
@@ -323,16 +368,26 @@ def score_at_deadline(res: RunResult, deadline: float, threshold: float) -> dict
         "probes_by_deadline": len(readings),
         "valid_by_deadline": sum(r.valid for r in readings),
     }
+    if protocol:
+        scores.update(field_scores(protocol, res, scores, mean, var, truth, deadline))
+    return scores
 
 
 def suite_job(job: Job) -> SuiteRow:
     """Top-level so it pickles for Windows `spawn` workers. A crash becomes an error row."""
-    task, split, seed, label_strategy, cfg, budget, deadline, threshold, model = job
+    task, split, seed, label_strategy, cfg, budget, deadline, threshold, model, protocol = job
     label, strategy = label_strategy.split(":", 1)
     start = time.perf_counter()
     try:
         res = run_survey(cfg, seed, strategy, budget=budget, model=model, deadline=deadline)
-        s = score_at_deadline(res, deadline, threshold)
+        s = score_at_deadline(res, deadline, threshold, protocol)
+        diagnostics = {
+            k: v
+            for k, v in s.items()
+            if k not in (*METRICS, "probes_by_deadline", "valid_by_deadline")
+        }
+        if not all(math.isfinite(v) for k, v in s.items() if k != "dry_recall" or s["dry_judged"]):
+            raise ValueError("non-finite benchmark metric")
         r = res.run_metrics
         return SuiteRow(
             task=task,
@@ -351,6 +406,7 @@ def suite_job(job: Job) -> SuiteRow:
             path_length_m=r.path_length_m,
             plant_contacts=r.plant_contacts,
             compute_s=time.perf_counter() - start,
+            field=diagnostics or None,
         )
     except Exception as exc:  # recorded, and the status becomes hard_fail
         nan = math.nan
@@ -413,9 +469,15 @@ def run_jobs(
 
 def write_rows(rows: Sequence[SuiteRow], path: Path) -> None:
     with path.open("w", encoding="utf-8", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=[f.name for f in dataclasses.fields(SuiteRow)])
+        fields = [f.name for f in dataclasses.fields(SuiteRow) if f.name != "field"]
+        extra = next((list(r.field) for r in rows if r.field), [])
+        w = csv.DictWriter(fh, fieldnames=fields + extra)
         w.writeheader()
-        w.writerows(dataclasses.asdict(r) for r in rows)
+        for row in rows:
+            item = dataclasses.asdict(row)
+            for k, v in (item.pop("field") or {}).items():
+                item[k] = v if math.isfinite(v) else ""
+            w.writerow(item)
 
 
 # --- Statistics ------------------------------------------------------------------------------
@@ -556,6 +618,39 @@ def _split_report(
     return {"seeds": n, "strategies": table, "scores": scores, "sota": sota, "board": board}, reps
 
 
+def read_baseline(path: Path, spec: SuiteSpec) -> dict[str, Any] | None:
+    """Fail early if a saved reference cannot support paired comparisons."""
+    if not path.exists():
+        return None
+    data = json.loads(path.read_text(encoding="utf8"))
+    if not isinstance(data, dict) or data.get("suite_version") != spec.version:
+        raise ValueError("baseline.json has the wrong suite version")
+    tasks = data.get("tasks")
+    if not isinstance(tasks, dict) or not tasks or not set(tasks) <= {t.name for t in spec.tasks}:
+        raise ValueError("baseline.json has no tasks or names unknown tasks")
+    public = set(parse_seeds(spec.public_seeds["full"])) | set(
+        parse_seeds(spec.public_seeds["quick"])
+    )
+    for name, task in tasks.items():
+        seeds = task.get("seeds") if isinstance(task, dict) else None
+        if (
+            not isinstance(seeds, list)
+            or not seeds
+            or not all(type(s) is int and s in public for s in seeds)
+            or len(set(seeds)) != len(seeds)
+        ):
+            raise ValueError(f"invalid seed list for {name} in baseline.json")
+        for metric in spec.metrics:
+            values = task.get(metric)
+            if (
+                not isinstance(values, list)
+                or len(values) != len(seeds)
+                or not all(type(x) in (int, float) and math.isfinite(x) for x in values)
+            ):
+                raise ValueError(f"invalid {metric} for {name} in baseline.json")
+    return data
+
+
 def _regression(
     spec: SuiteSpec,
     rows: Sequence[SuiteRow],
@@ -619,6 +714,11 @@ def analyse(
     meta: dict[str, Any],
 ) -> dict[str, Any]:
     """Everything the report says, as plain data (written to report.json)."""
+    if len(rows) != len(plan.jobs) or any(
+        (r.task, r.split, r.seed, r.strategy) != (j[0], j[1], j[2], j[3].split(":", 1)[0])
+        for j, r in zip(plan.jobs, rows, strict=True)
+    ):
+        raise ValueError("benchmark rows are incomplete, duplicated or out of order")
     rng = np.random.default_rng(spec.version)  # the same intervals on every rerun
     twin = sol.strategy if sol.strategy in spec.baselines and not sol.mapping else None
     errors = [f"{r.task}/{r.split}/{r.seed}/{r.strategy}: {r.error}" for r in rows if r.error]
@@ -641,6 +741,17 @@ def analyse(
         }
         for split in ("public", "fresh"):
             out, boot = _split_report(spec, _arrays(rows, t.name, split), rng, twin)
+            if spec.field_protocol:
+                groups: dict[str, list[SuiteRow]] = {}
+                for row in rows:
+                    if row.task == t.name and row.split == split and row.field:
+                        groups.setdefault(row.strategy, []).append(row)
+                out["field"] = {
+                    label: summarise_field(
+                        [r.field for r in group if r.field], [r.compute_s for r in group]
+                    )
+                    for label, group in groups.items()
+                }
             entry["splits"][split] = out
             if split == "fresh":
                 for metric, b in boot.items():
@@ -703,18 +814,11 @@ def analyse(
             "uninformative": [f"{n}/{m}" for n, m, s in every if not s["informative"]],
         },
     }
-    if not gates["hard"]["passed"]:
-        status = "hard_fail"
-    elif regressed:
-        status = "regression"
-    elif gates["sota"]["passed"] < gates["sota"]["total"]:
-        status = "below_sota"
-    elif not every or gates["saturation"]["passed"] < gates["saturation"]["total"]:
-        status = "below_saturation"
-    else:
-        status = "saturated"
+    status = gate_status(gates)
     return {
         "suite": f"agribench v{spec.version}",
+        "runs": len(rows),
+        "field_protocol": spec.field_protocol.model_dump() if spec.field_protocol else None,
         "tier": tier,
         "status": status,
         "entry": {"strategy": sol.strategy, "mapping": sol.mapping},
@@ -728,6 +832,60 @@ def analyse(
         "tasks": tasks,
         "notes": plan.notes,
     }
+
+
+def gate_status(gates: dict[str, Any]) -> str:
+    """Derive the verdict on both generation and reload. Reject inconsistent gate counts."""
+    for key in ("hard", "regression"):
+        if not isinstance(gates[key]["passed"], bool):
+            raise ValueError(f"bad {key} gate")
+    hard = gates["hard"]
+    problems = [hard[key] for key in ("errors", "plant_contacts", "lock_problems")]
+    if not all(isinstance(entries, list) for entries in problems) or hard["passed"] == any(
+        problems
+    ):
+        raise ValueError("inconsistent hard gate")
+    regression = gates["regression"]
+    items = regression["items"]
+    if (
+        not isinstance(items, list)
+        or not isinstance(regression["checked"], bool)
+        or regression["checked"] != bool(items)
+        or not all(isinstance(item, dict) and type(item["regressed"]) is bool for item in items)
+        or regression["passed"] == any(item["regressed"] for item in items)
+    ):
+        raise ValueError("inconsistent regression gate")
+    for key in ("sota", "saturation"):
+        count, total = gates[key]["passed"], gates[key]["total"]
+        if (
+            type(count) is not int
+            or type(total) is not int
+            or not 0 <= count <= total
+            or total == 0
+        ):
+            raise ValueError(f"bad {key} counts")
+    if gates["sota"]["total"] != gates["saturation"]["total"]:
+        raise ValueError("inconsistent metric totals")
+    if not gates["hard"]["passed"]:
+        return "hard_fail"
+    if not gates["regression"]["passed"]:
+        return "regression"
+    if gates["sota"]["passed"] < gates["sota"]["total"]:
+        return "below_sota"
+    if gates["saturation"]["passed"] < gates["saturation"]["total"]:
+        return "below_saturation"
+    return "saturated"
+
+
+def json_ready(value: Any) -> Any:
+    """Normalised metrics can be undefined when no oracle beats the random floor."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {k: json_ready(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [json_ready(v) for v in value]
+    return value
 
 
 def fails(status: str, level: str) -> bool:
@@ -765,7 +923,7 @@ STATUS_TEXT = {
     "regression": "REGRESSION: worse than baseline.json on the public fields",
     "below_sota": "BELOW STATE OF THE ART: does not beat every published baseline yet",
     "below_saturation": "NOT SATURATED: beats every baseline, still short of the oracle",
-    "saturated": "SATURATED: within reach of the clairvoyant oracle on every task (make v2)",
+    "saturated": "SATURATED: within reach of the clairvoyant oracle on every task",
 }
 
 
@@ -785,7 +943,8 @@ def report_markdown(rep: dict[str, Any]) -> str:
         + (f", mapping {entry['mapping']}" if entry["mapping"] else "")
         + f". Commit `{rep.get('commit') or 'unknown'}`, fresh key `{rep.get('fresh_key')}`.",
         f"Fields: public seeds {rep['seeds']['public']}; plus {rep['seeds']['fresh_per_task']} "
-        "fresh fields per task that nobody has seen (the gates use only these).",
+        "generated fields per task. Research scores use the generated fields. "
+        "Regression checks use public fields.",
         "",
         f"Overall score (interquartile mean over task metrics, fresh fields): **{_f(o['iqm'], 3)}**"
         f" [95% CI {_f(o['lo'], 3)}, {_f(o['hi'], 3)}]. 0 = random probing, 100 = the "
@@ -831,6 +990,32 @@ def report_markdown(rep: dict[str, Any]) -> str:
         f"| {k + 1} | {'**our entry**' if lb == CANDIDATE else lb} | {_f(v, 3)} |"
         for k, (lb, v) in enumerate(rep.get("leaderboard", {}).items())
     ]
+    if protocol := rep.get("field_protocol"):
+        lines += [
+            "",
+            "## Submission checks on fresh fields",
+            "",
+            "The quality column uses the frozen app targets on the deadline map. The next "
+            "column also requires the mission to finish on time. Recall excludes fields "
+            "below or at the dry-area threshold. Loss weights missing litres 3 times and surplus "
+            f"litres once. Every strategy faces the same {protocol['uniform_mm']:g} mm uniform "
+            "treatment. These diagnostics do not enter the normalised score.",
+            "",
+            "| Task | Runs | Quality | Also on time | Recall (judged) | Zero recall | "
+            "Valid | Loss (L) | Uniform loss (L) | p95 wall (s) |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        ]
+        for name, t in rep["tasks"].items():
+            row = t["splits"]["fresh"]["field"].get(CANDIDATE)
+            if row:
+                recall = "n/a" if row["mean_recall"] is None else f"{row['mean_recall']:.1%}"
+                lines.append(
+                    f"| {name} | {row['runs']} | {row['meets_targets']} | "
+                    f"{row['targets_and_on_time']} | {recall} ({row['dry_judged']}) | "
+                    f"{row['zero_recall']} | {row['mean_probe_success']:.1%} | "
+                    f"{row['mean_loss_l']:.1f} | {row['mean_uniform_loss_l']:.1f} | "
+                    f"{row['compute_p95_s']:.3f} |"
+                )
     lines += ["", "## Against external accuracy levels (our entry, fresh fields)", ""]
     lines += ["| task | RMSE | bias | ubRMSE | " + " | ".join(r[0] for r in REFERENCES) + " |"]
     lines += ["|---|---|---|---|" + "---|" * len(REFERENCES)]
@@ -987,8 +1172,8 @@ def agent_brief(rep: dict[str, Any]) -> str:
         "## Against global accuracy levels (fresh fields)",
         "",
         "Our map against external levels; in brackets the clairvoyant oracle on the same fields, "
-        "with the same probe and mapper. If even the oracle misses a level, no strategy can reach "
-        "it in this world: that needs a better probe, mapper or more probes.",
+        "with the same probe and mapper. The greedy oracle is a reference. Its results are "
+        "not a mathematical bound on other strategies.",
         "",
         "| task | RMSE | ubRMSE | "
         + " | ".join(f"{ref} ({m} <= {lim:g})" for ref, m, lim in REFERENCES)

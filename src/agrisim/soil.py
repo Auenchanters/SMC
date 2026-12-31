@@ -6,6 +6,7 @@ Only metrics.py and the training reward in env.py may read SoilTruth values; the
 
 import math
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 import numpy as np
@@ -79,12 +80,46 @@ class SoilTruth:
         )
 
     @classmethod
+    def from_array(
+        cls,
+        grid: npt.ArrayLike,
+        resolution: float,
+        origin: tuple[float, float] = (0.0, 0.0),
+        clip: tuple[float, float] = (0.0, 1.0),
+    ) -> "SoilTruth":
+        a = np.asarray(grid, dtype=np.float64)
+        if (
+            a.ndim != 2
+            or min(a.shape) < 2
+            or not np.isfinite(a).all()
+            or not math.isfinite(resolution)
+            or resolution <= 0
+            or not np.isfinite(origin).all()
+            or not 0 <= clip[0] < clip[1] <= 1
+            or a.min() < clip[0]
+            or a.max() > clip[1]
+        ):
+            raise ValueError("invalid soil grid: need finite 2x2 or larger VWC within vwc_clip")
+        return cls(a.astype(np.float32), resolution, 0.0, (), origin)
+
+    @classmethod
+    def from_file(cls, path: Path, cfg: SoilConfig) -> "SoilTruth":
+        return cls.from_array(
+            np.load(path, allow_pickle=False, mmap_mode="r"), cfg.grid_resolution, clip=cfg.vwc_clip
+        )
+
+    @classmethod
     def generate(
         cls, cfg: SoilConfig, layout: FieldLayout, rng: np.random.Generator
     ) -> "SoilTruth":
         f = layout.cfg
         res = cfg.grid_resolution
         shape = (round(f.width_y / res), round(f.length_x / res))
+        if cfg.initial_grid_path:
+            soil = cls.from_file(Path(cfg.initial_grid_path), cfg)
+            if soil.grid.shape != shape:
+                raise ValueError(f"initial grid must match field shape {shape}")
+            return soil
         corr = float(rng.uniform(*cfg.corr_length_range))
         z = gaussian_random_field(shape, res, corr, cfg.covariance, rng)
         vwc = cfg.mean_vwc + cfg.std_vwc * z

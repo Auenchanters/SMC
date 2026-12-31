@@ -87,8 +87,10 @@ async function buildScene() {
     const particles = createParticles(view, D, wind, { low });
     return { wind, tracks, field, scatter, layers, rain, particles };
   });
-  const { rover, marks } = await stage("rover", () => ({
-    rover: buildRover(view),
+  const { rover, marks } = await stage("rover", async () => ({
+    rover: D.S.rover?.visual_model === "v5"
+      ? await (await import("./js/rover-v5.js")).buildV5(view)
+      : buildRover(view),
     marks: buildMarkers(view, D, wind),
   }));
   marks.colour(moistureColour);

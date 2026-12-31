@@ -316,3 +316,20 @@ def test_ratchet_catches_a_real_regression(oracle_gap: float) -> None:
     same = {"suite_version": spec.version, "tasks": {"t": {"seeds": seeds, "rmse": [0.035] * 12}}}
     (item,) = _regression(spec, rows, same, None)["items"]
     assert not item["regressed"], item
+
+
+def test_reuse_only_with_matching_readings_and_weather(monkeypatch: pytest.MonkeyPatch) -> None:
+    from agrisim import suite
+    from agrisim.config import load
+
+    cfg = load(SUITE.parents[1] / "configs/scenarios/rain_shower.yaml")
+    res = sim.run_survey(cfg, 7, budget=8)
+    assert cfg.weather
+    threshold = cfg.mapping.dry_threshold
+    end = float(res.times[-1])
+    deadlines = [res.readings[-1].t - 0.01, end, end + cfg.weather.step_s]
+    actual = [suite.score_at_deadline(res, d, threshold) for d in deadlines]
+    monkeypatch.setattr(suite, "same_weather_step", lambda *args: False)
+    for row, deadline in zip(actual, deadlines, strict=True):
+        fresh = suite.score_at_deadline(res, deadline, threshold)
+        np.testing.assert_equal(row, fresh)

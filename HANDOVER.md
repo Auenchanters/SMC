@@ -1,13 +1,24 @@
 # Handover: agrisim (Layer A)
 
+**31 Dec 2026.** [V5 engineering review](docs/ROVER_DURABILITY.md) records the branch comparison, replay, numerical studies, control faults, field risks and test sequence. [The landscape review](docs/ROVER_LANDSCAPE.md) compares existing equipment and simulation tools. The 15th preset is Rover v5. Keep V3 assumptions and V5 hardware decisions separate. Hardware purchase and field release are pending.
+
 You are taking over a finished first version of the soil-moisture survey simulator and the rover hardware design. This page tells you how to set it up, how to test it end to end, what results to expect, and what is still open. Read [README.md](README.md) first for what the project does, [docs/india_farm2sim_rd/00_MASTER_RD_BLUEPRINT.md](docs/india_farm2sim_rd/00_MASTER_RD_BLUEPRINT.md) for the complete India real-data + `farm2sim` image-to-YAML/Python + M13–M20 build dossier, or watch the two narrated videos: the [explainer](docs/media/agrisim-explainer.mp4) and the [live demo](docs/media/agrisim-demo.mp4). The quickest way to see what the project does is the 3D replay: `uv run agrisim run --config configs/demo.yaml --seed 7 --view`.
 
-State (22 Dec 2026 audit update; earlier handover 18 Oct / 14 Oct):
+## Submission recheck · 31 December 2026
+
+Run both suites with the [operator commands](docs/IDT_OPERATIONS.md). The [v2 protocol](benchmarks/v2/README.md) now covers all current web presets. Local verification passed 436 Python tests, both full benchmark runs and exact non-timing replay on 3,072 quick rows. V1 passed its prior public reference. The first complete v2 run established its reference. Of 288 generated v2 planned missions, 57 passed all targets on time. Use the Kolar example to explain Partial and the V5 preset with seed 37 and 60 planned stops to demonstrate Success. Both are simulations.
+
+## Earlier IDT update · 31 December 2026
+
+Start with the [current review](docs/IDT_REVIEW.md), [live demonstration](docs/IDT_DEMO.md), and [operator guide](docs/IDT_OPERATIONS.md). The local implementation adds five India scenarios, a guided walk, experimental world loading, external drift kriging, two soil layers, local archive and recovery, and an [India development pilot](benchmarks/v2/README.md#earlier-india-development-pilot). The new fields are absent from the previous public deployment. See the [performance audit](docs/PERFORMANCE_AUDIT.md) for the three optimisation rounds and repeatable measurement commands. The working tree passed 258 tests, 29 config checks and the 1,920-run v1 regression. The Kolar seed-7 demonstration is Partial. The next evidence needed is a measured plot with paired cores, emitter flow and wet/dry force records.
+
+### Historical baseline of 22 December 2026
+
 - ExecPlan milestones M0 to M12 (including M10 photoreal 3D rendering overhaul and botanical plants, M11 weather/rechecks, M12 agribench) are done, plus the Hugging Face Space app (`huggingface_space/`), the production-intent `hardware/rover-v3/` design (`45/45` automated checks passed, `bom.csv`, `S0_BENCH_PROTOCOL.md`), and Production Plan software Phases 1 (`calibrate.py`), 2 (`robot.py`), 3 (`advisor.py`), 6 (`irrigation.py`), and 7 (`doctor.py`). **207 tests** pass.
 - Our agribench entry `planned_survey` scores 75.2 on the latest fresh fields (73.9, 75.8 and 78.5 on earlier ones; 0 = random, 100 = clairvoyant oracle). It has the highest overall score of any real strategy and finds dry zones better than every baseline on 7 of 8 tasks (all 8 in the previous run). On map error it only ties the best simple design, so the benchmark still says "below state of the art". Every `agrisim suite` run writes `brief.md`, the next task for whoever improves the entry ([benchmarks/README.md](benchmarks/README.md)).
 - CI is green: tests on Windows and Ubuntu, a hardware job that rebuilds and audits the rover figures, and the agribench quick tier.
 - Every decision, surprise and result is in [EXECPLAN.md](EXECPLAN.md).
-- Nothing is half-finished in the code. Open items are in section 3.
+- The open items below describe that earlier release. See the IDT review for the current acceptance record.
 
 ## 0. If you are a coding agent (Claude Code or similar), start here
 

@@ -1,5 +1,13 @@
 # agribench: the benchmark for agrisim
 
+## Which suite to use
+
+For the submission, use [AgriBench v2](v2/README.md). It covers the 15 browser presets, four V5 probe budgets, simulated weather and row irrigation. Run `uv run --frozen agrisim suite --suite benchmarks/v2 --tier quick --workers 4 --fail-on hard`.
+
+Use v1 for the historical comparison and learned policy. The default CLI and all v1 inputs remain unchanged. The protocol and historical runs below describe v1. The two versions use different tasks, comparisons and field samples.
+
+## Historical v1 protocol
+
 agribench scores our probing solution against every published method we could re-implement, and against a clairvoyant oracle, on fields nobody has seen. It is built to keep failing until the solution is genuinely as good as the problem allows. It runs on every push (quick tier) and nightly (full tier).
 
 - Run it: `uv run agrisim suite --tier quick --workers 8` (PowerShell commands are in [How to run](#how-to-run)).

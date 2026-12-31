@@ -124,6 +124,13 @@ class SafetyGuard:
         return None
 
     def check_telemetry(self, tel: Telemetry) -> str | None:
+        if (
+            not all(math.isfinite(v) for v in (tel.t_s, tel.x_m, tel.y_m, tel.theta_rad))
+            or tel.t_s < 0
+            or not 0 <= tel.battery_soc <= 1
+            or tel.obstacle_contacts < 0
+        ):
+            return "invalid rover telemetry"
         if tel.estop_active:
             return "E-STOP active on rover"
         if tel.obstacle_contacts > self.safety.max_plant_contacts:
@@ -161,6 +168,8 @@ class StreamTransport:
 
     def connect(self) -> Telemetry:
         ack = self.send(RobotCommand(seq=0, kind="STOP"))
+        if not ack.ok:
+            raise TransportError(ack.error or "initial STOP rejected")
         return ack.telemetry
 
     def send(self, cmd: RobotCommand) -> RobotAck:
@@ -180,9 +189,15 @@ class StreamTransport:
                 self._tx.flush()
                 line = self._rx.readline()
                 body = decode_frame(line)
-                if int(body.get("seq", -1)) != cmd.seq:
+                if type(body.get("seq")) is not int or body["seq"] != cmd.seq:
                     raise TransportError(f"ack seq mismatch: want {cmd.seq}, got {body.get('seq')}")
                 t_raw = body["telemetry"]
+                if not isinstance(t_raw, dict) or not isinstance(body.get("ok"), bool):
+                    raise TransportError("invalid acknowledgement")
+                if not isinstance(t_raw.get("estop_active", False), bool):
+                    raise TransportError("invalid E-stop flag")
+                if type(t_raw.get("obstacle_contacts", 0)) is not int:
+                    raise TransportError("invalid contact count")
                 tel = Telemetry(
                     t_s=float(t_raw["t_s"]),
                     x_m=float(t_raw["x_m"]),
@@ -195,6 +210,8 @@ class StreamTransport:
                 r_raw = body.get("reading")
                 reading: ProbeReading | None = None
                 if isinstance(r_raw, dict):
+                    if not isinstance(r_raw.get("valid"), bool):
+                        raise TransportError("invalid probe validity flag")
                     reading = ProbeReading(
                         x=float(r_raw["x"]),
                         y=float(r_raw["y"]),
@@ -205,12 +222,12 @@ class StreamTransport:
                     )
                 return RobotAck(
                     seq=cmd.seq,
-                    ok=bool(body.get("ok", True)),
+                    ok=body["ok"],
                     telemetry=tel,
                     reading=reading,
                     error=str(body.get("error", "")),
                 )
-            except (TransportError, KeyError, TypeError, ValueError, OSError) as exc:
+            except (TransportError, KeyError, TypeError, ValueError, OverflowError, OSError) as exc:
                 last_err = exc
         raise TransportError(f"command seq={cmd.seq} ({cmd.kind}) failed: {last_err}")
 
@@ -388,12 +405,6 @@ class MissionExecutor:
         self._seq += 1
         return self._seq
 
-    def _safe_stop(self) -> None:
-        try:
-            self.transport.send(RobotCommand(seq=self._next_seq(), kind="STOP"))
-        except TransportError:
-            self.transport.close()
-
     def drive(
         self,
         policy: str = "planned_survey",
@@ -403,8 +414,16 @@ class MissionExecutor:
         plan: Plan | None = None,
     ) -> SurveyOutcome:
         """Carry out a survey on any rover, following `plan` if given, else choosing by `policy`."""
+        try:
+            tel = self.transport.connect()
+            return self._drive_connected(tel, policy, budget, deadline, plan)
+        finally:
+            self.transport.close()
+
+    def _drive_connected(
+        self, tel: Telemetry, policy: str, budget: int | None, deadline: float, plan: Plan | None
+    ) -> SurveyOutcome:
         n_budget = self.cfg.survey.probe_budget if budget is None else budget
-        tel = self.transport.connect()
         layout = self.transport.layout
         graph = LaneGraph.from_layout(layout)
         readings: list[ProbeReading] = []
@@ -412,51 +431,56 @@ class MissionExecutor:
         status: MissionStatus = "COMPLETED"
         reason = "all planned probes completed"
 
-        def execute_waypoints(wps: list[Waypoint]) -> bool:
+        def permitted(current: Telemetry, ok: bool = True, error: str = "") -> bool:
             nonlocal tel, status, reason
+            tel = current
+            err = self.guard.check_telemetry(tel)
+            if not err and ok:
+                return True
+            reason = err or error or "command rejected"
+            status = "RETURNED_LOW_BATTERY" if "low battery" in reason else "ABORTED_SAFETY"
+            return False
+
+        def send(cmd: RobotCommand) -> RobotAck:
+            ack = self.transport.send(cmd)
+            if ack.seq != cmd.seq:
+                raise TransportError(f"{cmd.kind} acknowledgement sequence mismatch")
+            return ack
+
+        def execute_waypoints(wps: list[Waypoint]) -> bool:
+            nonlocal status, reason
             for wp in wps:
                 move_cmd = RobotCommand(seq=self._next_seq(), kind="MOVE_TO", x_m=wp.x, y_m=wp.y)
                 err = self.guard.check_command(move_cmd)
                 if err:
                     status, reason = "ABORTED_SAFETY", err
-                    self._safe_stop()
                     return False
-                try:
-                    ack = self.transport.send(move_cmd)
-                except TransportError as exc:
-                    status, reason = "ABORTED_LINK_LOSS", str(exc)
-                    self.transport.close()
-                    return False
-                tel = ack.telemetry
-                tel_err = self.guard.check_telemetry(tel)
-                if tel_err or not ack.ok:
-                    reason = tel_err or ack.error or "move rejected"
-                    status = "RETURNED_LOW_BATTERY" if "low battery" in reason else "ABORTED_SAFETY"
-                    self._safe_stop()
+                move = send(move_cmd)
+                if not permitted(move.telemetry, move.ok, move.error):
                     return False
                 if wp.probe:
-                    p_cmd = RobotCommand(seq=self._next_seq(), kind="PROBE", x_m=wp.x, y_m=wp.y)
-                    try:
-                        p_ack = self.transport.send(p_cmd)
-                    except TransportError as exc:
-                        status, reason = "ABORTED_LINK_LOSS", str(exc)
-                        self.transport.close()
+                    cmd = RobotCommand(seq=self._next_seq(), kind="PROBE", x_m=wp.x, y_m=wp.y)
+                    ack = send(cmd)
+                    if not permitted(ack.telemetry, ack.ok, ack.error):
                         return False
-                    tel = p_ack.telemetry
-                    if p_ack.reading is not None:
-                        readings.append(p_ack.reading)
-                        probed.append((wp.x, wp.y))
-                    tel_err = self.guard.check_telemetry(tel)
-                    if tel_err or not p_ack.ok:
-                        reason = tel_err or p_ack.error or "probe rejected"
-                        status = (
-                            "RETURNED_LOW_BATTERY" if "low battery" in reason else "ABORTED_SAFETY"
+                    reading = ack.reading
+                    if (
+                        reading is None
+                        or not all(math.isfinite(v) for v in (reading.x, reading.y, reading.t))
+                        or (
+                            reading.valid and (reading.value is None or not 0 <= reading.value <= 1)
                         )
-                        self._safe_stop()
+                    ):
+                        status, reason = "ABORTED_SAFETY", "missing or invalid probe data"
                         return False
+                    readings.append(reading)
+                    probed.append((wp.x, wp.y))
             return True
 
-        try:
+        def survey() -> None:
+            nonlocal plan
+            if not permitted(tel):
+                return
             if plan is None and policy in (FIXED, "full_coverage"):
                 plan = LanePlanner.plan_full_coverage(layout, self.cfg, budget=n_budget)
             if plan is not None:
@@ -494,10 +518,24 @@ class MissionExecutor:
                     if not execute_waypoints(leg):
                         break
                     here = target
-            if status == "COMPLETED":
-                self.transport.send(RobotCommand(seq=self._next_seq(), kind="STOP"))
+
+        try:
+            survey()
+        except TransportError as exc:
+            status, reason = "ABORTED_LINK_LOSS", str(exc)
         finally:
-            self.transport.close()
+            # A STOP request is not proof of a halt. Preserve any earlier abort reason.
+            try:
+                stop = send(RobotCommand(seq=self._next_seq(), kind="STOP"))
+                if status == "COMPLETED":
+                    permitted(stop.telemetry, stop.ok, stop.error)
+                elif not stop.ok:
+                    reason += f" (STOP rejected: {stop.error})"
+            except TransportError as exc:
+                if status == "COMPLETED":
+                    status, reason = "ABORTED_LINK_LOSS", f"STOP unconfirmed: {exc}"
+                else:
+                    reason += f" (STOP unconfirmed: {exc})"
         return SurveyOutcome(status, reason, tel, tuple(readings))
 
     def run(

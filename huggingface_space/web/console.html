@@ -139,10 +139,11 @@ tbody tr[aria-selected=true]{background:var(--selected);box-shadow:inset 3px 0 0
 
 </div>
 <script src="/web/tour.js"></script>
+<script src="/web/fields.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const NAMES={planned_survey:'Planned survey',moisture_seeker:'Moisture seeker',spatial_coverage:'Spatial coverage',fixed_spacing:'Fixed spacing',fixed_plus_recheck:'Fixed + recheck',random:'Random',greedy_variance:'Greedy variance',greedy_variance_per_cost:'Variance / cost',recheck:'Recheck',moisturemapper_a1:'MoistureMapper A1',moisturemapper_a2:'MoistureMapper A2',dov:'DOV (DOVTD)',mi_greedy:'MI greedy',ppo:'PPO (learned)'};
-const FIELDS={'scenarios/drip_irrigation.yaml':'Drip-irrigated','demo.yaml':'Demo field','scenarios/rain_shower.yaml':'Rain shower','scenarios/hot_afternoon.yaml':'Hot afternoon','scenarios/censored_hard_soil.yaml':'Hard soil','scenarios/cookfarm_fit.yaml':'Cook Farm soil','scenarios/monsoon_shower.yaml':'Monsoon shower','scenarios/rover_v2.yaml':'Rover v2','scenarios/rover_v3.yaml':'Rover v3'};
+const FIELDS=SMC_FIELDS;
 const WORD={SUCCESS:'Success',PARTIAL:'Partial',FAIL:'Failed'};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const f4=v=>v==null?"n/a":v.toFixed(4);
@@ -189,7 +190,7 @@ async function pick(id){
   $('detail').innerHTML=`<div><span class="over">${esc(r.when)} UTC · ${esc(r.id)}</span><h2>${esc(WORD[r.verdict]||r.verdict)}: ${esc(NAMES[r.policy]||r.policy)}</h2></div>
   ${one.maps?`<a href="/api/run/maps.png?id=${q}" target="_blank" rel="noopener" title="Open full-size maps"><img src="/api/run/maps.png?id=${q}" alt="True moisture, the rover's map and its uncertainty for this run."></a>`:`<div class="noimg small">${loadFailed?'Could not load run details from the server.':'No map image was saved for this run.'}</div>`}
   <ul class="why">${reasons.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
-  <dl class="kv"><dt>Field</dt><dd>${esc(field(r))}</dd><dt>Seed</dt><dd>${esc(r.seed??'–')}</dd><dt>Stops, readings</dt><dd>${esc(r.probes)}, ${esc(r.valid)}</dd><dt>Map error (m³/m³)</dt><dd>${f4(r.rmse)}</dd><dt>Dry ground found</dt><dd>${pct(r.dry)}</dd><dt>Plants hit</dt><dd>${esc(r.contacts)}</dd><dt>Survey time</dt><dd>${esc(r.minutes)} min</dd>${one.valve_schedule?`<dt>Irrigation plan</dt><dd>${esc(one.valve_schedule.zones_to_irrigate)}/${esc(one.valve_schedule.zone_count)} zones · ${esc(one.valve_schedule.total_litres)} L</dd>`:''}<dt>Judged with rules</dt><dd>version ${esc(r.rules_version)}</dd></dl>
+  <dl class="kv"><dt>Field</dt><dd>${esc(field(r))}</dd><dt>Seed</dt><dd>${esc(r.seed??'–')}</dd><dt>Valid readings</dt><dd>${esc(r.valid)}/${esc(r.probes)}</dd><dt>Map error (m³/m³)</dt><dd>${f4(r.rmse)}</dd><dt>Dry ground found</dt><dd>${pct(r.dry)}</dd><dt>Plants hit</dt><dd>${esc(r.contacts)}</dd><dt>Survey time</dt><dd>${esc(r.minutes)} min</dd>${one.valve_schedule?`<dt>Irrigation plan</dt><dd>${esc(one.valve_schedule.zones_to_irrigate)}/${esc(one.valve_schedule.zone_count)} zones · ${esc(one.valve_schedule.total_litres)} L</dd>`:''}<dt>Judged with rules</dt><dd>version ${esc(r.rules_version)}</dd></dl>
   <div class="acts">${one.scene?`<a class="btn" target="_blank" rel="noopener" href="/viewer/index.html?scene=${encodeURIComponent('/api/run/scene.json?id='+q)}">Open replay</a>`:`<button class="btn" disabled>No replay saved</button>`}<a class="btn" href="/api/run/readings.csv?id=${q}" download>Readings CSV</a>${one.irrigation_plan?`<a class="btn" href="/api/run/irrigation_plan.csv?id=${q}" download>Irrigation CSV</a>`:''}${one.valve_schedule?`<a class="btn" href="/api/run/valve_schedule.json?id=${q}" download>Valve JSON</a>`:''}</div>
   ${again?`<button class="go" id="again">Repeat survey <span aria-hidden="true">→</span></button>`:`<p class="small">Repeat from the command line with seed ${esc(r.seed??'?')}.</p>`}`;
   if(again)$('again').onclick=()=>runAgain(r);
@@ -197,9 +198,7 @@ async function pick(id){
 async function runAgain(r){
   const b=$('again');const prev=b.firstChild.textContent;b.disabled=true;b.firstChild.textContent='Running the survey… ';$('statusText').textContent='Running a survey';
   try{const {job}=await api('/api/runs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({field:r.field,policy:r.policy,stops:r.probes,seed:r.seed})});
-    const deadline=Date.now()+180000;
-    let s;do{if(Date.now()>deadline)throw new Error('Survey timed out.');await new Promise(z=>setTimeout(z,500));s=await api('/api/jobs/'+encodeURIComponent(job))}while(s.state==='queued'||s.state==='running');
-    if(s.state==='error')throw new Error(s.error);
+    const s=await waitForSurvey(job);
     await loadRuns();if(sel===r.id)pick(s.run);toast('Survey stored. It was judged with the current rules.')}
   catch(e){toast('The survey did not run: '+e.message);if(b.isConnected){b.disabled=false;b.firstChild.textContent=prev}}
   $('statusText').textContent='Run history';

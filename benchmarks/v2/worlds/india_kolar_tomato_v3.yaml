@@ -1,0 +1,105 @@
+# AgriBench v2 snapshot of configs/scenarios/india_kolar_tomato_v3.yaml with inheritance resolved.
+# Simulated inputs. See the source profile for calibration and measurement provenance.
+field:
+  length_x: 40.0
+  width_y: 24.0
+  headland: 2.5
+  row_spacing: 1.5
+  plant_spacing: 0.45
+  canopy_radius_min: 0.22
+  canopy_radius_max: 0.3
+  stem_keepout: 0.15
+  plant_dropout_prob: 0.03
+rover:
+  width: 0.392
+  length: 0.64
+  max_speed: 0.5
+  max_yaw_rate: 0.8
+  safety_margin: 0.05
+  along_row_error_std: 0.0
+soil:
+  grid_resolution: 0.25
+  mean_vwc: 0.195
+  std_vwc: 0.045
+  corr_length_range:
+  - 4.0
+  - 18.0
+  covariance: exponential
+  drip_stripe_amplitude: 0.045
+  dry_patch_count:
+  - 1
+  - 3
+  dry_patch_radius:
+  - 1.2
+  - 3.0
+  dry_patch_depth: 0.07
+  wet_patch_count:
+  - 0
+  - 1
+  wet_patch_radius:
+  - 1.0
+  - 2.5
+  wet_patch_height: 0.04
+  vwc_clip:
+  - 0.04
+  - 0.43
+probe:
+  footprint_radius: 0.05
+  noise_std: 0.02
+  bias: 0.01
+  resolution: 0.001
+  failure_prob: 0.01
+  insertion_time_s: 23.9
+  bad_contact_prob: 0.04
+  bad_contact_drop: 0.04
+  hard_soil:
+    hard_below: 0.14
+    width: 0.035
+    fail_prob: 0.65
+    partial_prob: 0.25
+    partial_drop: 0.04
+survey:
+  probe_spacing: 2.0
+  probe_budget: 60
+  candidate_spacing: 1.0
+  recheck_probes: 10
+mapping:
+  method: ordinary_kriging
+  ked_ridge: 1.0
+  anisotropic: false
+  variogram_model: exponential
+  output_resolution: 0.5
+  dry_threshold: 0.174
+  min_readings: 5
+  censored:
+    threshold: 0.14
+    min_readings: 3
+    sigma_floor: 0.01
+weather:
+  layer_depth: 0.1
+  infiltration_cv: 0.35
+  infiltration_corr_length: 4.0
+  step_s: 60.0
+  rain: []
+  physical:
+    texture: sandy_loam
+    theta_s: 0.43
+    ks_mm_per_h: 30.0
+    psi_s_cm: 22.0
+    b: 5.1
+    field_capacity: 0.23
+    wilting_point: 0.09
+    crust_factor: 0.35
+    et0_mm_per_day: 5.5
+    crop_coefficient: 1.1
+    depletion_fraction: 0.4
+    diurnal: true
+    start_hour: 9.0
+    lateral_diffusivity_m2_per_h: 0.004
+    irrigation:
+    - start_s: 300.0
+      duration_s: 1800.0
+      emitter_l_per_h: 2.0
+      emitter_spacing: 0.45
+      strip_half_width: 0.18
+dt: 0.05

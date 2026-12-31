@@ -9,6 +9,7 @@ run plus `runs.sqlite`. The verdict is decided in code (agrisim.verdict), never 
 """
 
 import csv
+import gzip
 import hmac
 import json
 import mimetypes
@@ -19,6 +20,7 @@ import threading
 import time
 import uuid
 from collections import deque
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -39,8 +41,9 @@ from agrisim.io import new_dir, run_dir_name, save_run  # noqa: E402
 from agrisim.policies import STRATEGIES  # noqa: E402
 from agrisim.sim import run_survey  # noqa: E402
 from agrisim.store import RunStore  # noqa: E402
+from agrisim.survey_cache import SurveyCache, survey_key  # noqa: E402
 from agrisim.verdict import Rules, RulesFile, load_rules, save_rules  # noqa: E402
-from agrisim.view3d import VIEWER, scene_dict, write_scene  # noqa: E402
+from agrisim.view3d import VIEWER, scene_dict, write_scene_data  # noqa: E402
 
 # Some Windows registries map .js to text/plain, which browsers refuse to run as a module.
 mimetypes.add_type("text/javascript", ".js")
@@ -51,7 +54,7 @@ CONFIGS = ROOT / "configs"
 FIELDS = sorted(
     p.relative_to(CONFIGS).as_posix()
     for p in CONFIGS.rglob("*.yaml")
-    if p.name != "verdict_rules.yaml"
+    if p.parent in (CONFIGS, CONFIGS / "scenarios") and p.name != "verdict_rules.yaml"
 )
 STORE = RunStore(Path(os.environ.get("SMC_RUNS", ROOT / "runs")))
 SAVED_RULES = STORE.root / "verdict_rules.yaml"
@@ -81,6 +84,7 @@ ONE_AT_A_TIME = threading.Lock()  # a survey takes most of a CPU and a few hundr
 RULES_LOCK = threading.Lock()
 EXAMPLE_LOCK = threading.Lock()
 _EXAMPLE_BYTES: bytes | None = None
+_SURVEY_CACHE = SurveyCache()
 _RMSE_CACHE: dict[tuple[str, int], list[float | None]] = {}
 _RATE_LOCK = threading.Lock()
 _RUN_HITS: dict[str, deque[float]] = {}
@@ -161,10 +165,14 @@ def _rmse_series(run_id: str, scene: Path) -> list[float | None]:
     if cached is not None:
         return cached
     data = json.loads(scene.read_text(encoding="utf-8")).get("rmse", [])
-    if len(_RMSE_CACHE) > 256:
+    _remember_curve(cache_key, data)
+    return data
+
+
+def _remember_curve(cache_key: tuple[str, int], data: list[float | None]) -> None:
+    if len(_RMSE_CACHE) >= 256:
         _RMSE_CACHE.clear()
     _RMSE_CACHE[cache_key] = data
-    return data
 
 
 def _safe_error_text(exc: Exception) -> str:
@@ -196,13 +204,23 @@ def _survey(job: str, req: SurveyRequest, seed: int) -> None:
         with ONE_AT_A_TIME:
             with JOBS_LOCK:
                 JOBS[job].update(state="running", updated=time.monotonic())
-            result = run_survey(load(CONFIGS / req.field), seed, req.policy, budget=req.stops)
+            cfg = load(CONFIGS / req.field)
+            key = survey_key(cfg, req.policy, req.stops, seed)
             out_dir = new_dir(STORE.root / "app", run_dir_name(seed))
-            save_run(result, out_dir)
-            write_scene(result, out_dir)
+            curve = _SURVEY_CACHE.restore(key, out_dir)
+            if curve is None:
+                result = run_survey(cfg, seed, req.policy, budget=req.stops)
+                captured: dict[str, bytes] | None = {} if key is not None else None
+                save_run(result, out_dir, capture=captured)
+                data = scene_dict(result)
+                write_scene_data(data, out_dir, capture=captured)
+                curve = data["rmse"]
+                _SURVEY_CACHE.remember(key, out_dir, curve, captured)
+            # Even an identical run receives a new ID and the current rules.
             with RULES_LOCK:
                 cur_rules = rules()
             run_id = STORE.add(out_dir, cur_rules, field=req.field)
+            _remember_curve((run_id, (out_dir / "scene.json").stat().st_mtime_ns), curve)
             with JOBS_LOCK:
                 JOBS[job].update(state="done", run=run_id, updated=time.monotonic())
     except Exception as exc:  # the page must hear about any failure, not poll forever
@@ -220,15 +238,14 @@ def _file(
 
 
 def _row_and_folder(run_id: str) -> tuple[dict[str, Any], Path]:
-    row = STORE.get(run_id)
-    folder = STORE.folder(run_id)
-    if row is None or folder is None:
+    result = STORE.get_with_folder(run_id)
+    if result is None:
         raise HTTPException(404, "No such run.")
-    return row, folder
+    return result
 
 
 app = Server(title="SMC soil survey", docs_url=None, redoc_url=None, openapi_url=None)
-app.add_middleware(GZipMiddleware, minimum_size=1024)
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=3)
 
 
 @app.middleware("http")
@@ -293,7 +310,7 @@ def job_progress(job: str) -> dict[str, Any]:
 def list_runs(limit: int = 500) -> dict[str, Any]:
     """Every stored run, newest first, with the verdict it was given when it was stored."""
     cap = max(1, min(limit, 1000))
-    return {"runs": STORE.runs()[:cap], "fields": FIELDS, "busy": ONE_AT_A_TIME.locked()}
+    return {"runs": STORE.runs(limit=cap), "fields": FIELDS, "busy": ONE_AT_A_TIME.locked()}
 
 
 @app.get("/api/run")
@@ -379,10 +396,32 @@ def valve_schedule_json(id: str) -> FileResponse:
     )
 
 
+@lru_cache(maxsize=2)
+def _compressed_scene(raw: bytes) -> bytes:
+    # Identical reruns have different IDs. Key by content so edits also invalidate.
+    return gzip.compress(raw, compresslevel=6, mtime=0)
+
+
 @app.get("/api/run/scene.json")
-def scene_json(id: str) -> FileResponse:
+def scene_json(id: str, request: Request) -> Response:
     _, folder = _row_and_folder(id)
-    return _file(folder, "scene.json", cache="private, max-age=3600")
+    cache = "private, max-age=3600"
+    path = folder / "scene.json"
+    encodings = request.headers.get("accept-encoding", "").lower().split(",")
+    if (
+        "range" not in request.headers
+        and "gzip" in (e.strip() for e in encodings)
+        and path.is_file()
+        and path.stat().st_size <= 8 * 1024 * 1024
+    ):
+        return Response(
+            _compressed_scene(path.read_bytes()),
+            media_type="application/json",
+            headers={"Cache-Control": cache, "Content-Encoding": "gzip", "Vary": "Accept-Encoding"},
+        )
+    response = _file(folder, "scene.json", cache=cache)
+    response.headers["Vary"] = "Accept-Encoding"
+    return response
 
 
 def _example_json_bytes() -> bytes:
