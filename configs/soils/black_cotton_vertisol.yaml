@@ -1,0 +1,58 @@
+# Black Cotton Soil (Smectitic Vertisol — Nashik / Solapur / Jalgaon / Vidarbha / Vijayapura / Koppal).
+# Sources: ICAR-NBSS&LUP, ICRISAT, MPKV, Patil et al. (2012, 2013).
+# Note: requires Milestone M15 2-layer Vertisol crack-bypass upgrade for cracked-dry storm physics.
+extends: ../demo.yaml
+
+soil:
+  grid_resolution: 0.25  # PLACEHOLDER: calibrate
+  mean_vwc: 0.34                   # PRIOR: Indian Vertisol mid-cycle — calibrate on site
+  std_vwc: 0.055                   # PLACEHOLDER: calibrate
+  corr_length_range: [5.0, 22.0]   # PLACEHOLDER: calibrate
+  covariance: exponential  # PLACEHOLDER: calibrate
+  drip_stripe_amplitude: 0.04      # PLACEHOLDER: calibrate
+  dry_patch_count: [1, 3]  # PLACEHOLDER: calibrate
+  dry_patch_radius: [1.5, 3.5]  # PLACEHOLDER: calibrate
+  dry_patch_depth: 0.10  # PLACEHOLDER: calibrate
+  wet_patch_count: [0, 2]  # PLACEHOLDER: calibrate
+  wet_patch_radius: [1.2, 3.0]  # PLACEHOLDER: calibrate
+  wet_patch_height: 0.06  # PLACEHOLDER: calibrate
+  vwc_clip: [0.12, 0.5]  # PLACEHOLDER: calibrate
+
+probe:
+  insertion_time_s: 31.5           # PRIOR: V3 L2/L3 wash duty rises to ~45% in sticky wet clay
+  bad_contact_prob: 0.12           # PRIOR: desiccation shrink-cracks cause rod air gaps when dry
+  bad_contact_drop: 0.08  # PLACEHOLDER: calibrate
+  hard_soil:
+    hard_below: 0.24               # PRIOR: Vertisols harden > 4.5 MPa near/below WP (0.22)
+    width: 0.04  # PLACEHOLDER: calibrate
+    fail_prob: 0.75  # PLACEHOLDER: calibrate
+    partial_prob: 0.20  # PLACEHOLDER: calibrate
+    partial_drop: 0.06  # PLACEHOLDER: calibrate
+
+mapping:
+  dry_threshold: 0.328             # FAO-56 tomato (p=0.40); grapes 0.337, pomegranate 0.319
+  censored:
+    threshold: 0.24  # PLACEHOLDER: calibrate
+    min_readings: 3  # PLACEHOLDER: calibrate
+    sigma_floor: 0.015  # PLACEHOLDER: calibrate
+
+weather:
+  layer_depth: 0.10  # PLACEHOLDER: calibrate
+  infiltration_cv: 0.40  # PLACEHOLDER: calibrate
+  infiltration_corr_length: 5.0  # PLACEHOLDER: calibrate
+  step_s: 60  # PLACEHOLDER: calibrate
+  physical:
+    texture: clay  # PLACEHOLDER: calibrate
+    theta_s: 0.50                  # PRIOR: smectitic Vertisol
+    ks_mm_per_h: 4.0               # PRIOR: swollen matrix Ks (dry cracks bypass until M15)
+    psi_s_cm: 42.0  # PLACEHOLDER: calibrate
+    b: 10.8  # PLACEHOLDER: calibrate
+    field_capacity: 0.40           # PRIOR: volumetric (theta_g * rho_b)
+    wilting_point: 0.22  # PLACEHOLDER: calibrate
+    crust_factor: 0.65  # PLACEHOLDER: calibrate
+    et0_mm_per_day: 6.5            # PRIOR: Nashik/Solapur dry season (5.5-8.0)
+    crop_coefficient: 0.95  # PLACEHOLDER: calibrate
+    depletion_fraction: 0.40  # PLACEHOLDER: calibrate
+    diurnal: true  # PLACEHOLDER: calibrate
+    start_hour: 8.5  # PLACEHOLDER: calibrate
+    lateral_diffusivity_m2_per_h: 0.002  # PLACEHOLDER: calibrate

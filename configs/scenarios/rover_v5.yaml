@@ -1,0 +1,11 @@
+# V5 geometry and nominal lift timing from hardware/rover-v5/model.
+# Speed and control limits are provisional. This scenario does not enable real motors.
+extends: rover_v3.yaml
+
+rover:
+  visual_model: v5
+  length: 0.597
+  width: 0.392
+
+probe:
+  insertion_time_s: 26.7

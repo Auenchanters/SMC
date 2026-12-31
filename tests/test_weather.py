@@ -56,3 +56,44 @@ def test_rover_rechecks_doubtful_spots_without_touching_plants() -> None:
         assert again >= 1, policy
         assert res.run_metrics.probes_used == budget
         assert res.run_metrics.plant_contacts == 0
+
+
+def test_batched_forecast_matches_individual_probes() -> None:
+    from dataclasses import replace
+
+    for path in [RAIN, RAIN.with_name("india_kolar_tomato_v3.yaml")]:
+        cfg = load(path)
+        w = cfg.weather
+        assert w
+        rng = np.random.default_rng(19)
+        rows = [
+            ProbeReading(float(i), 2, float(t), float(rng.uniform(0.08, 0.38)), True)
+            for i, t in enumerate(rng.uniform(0, 3600, 50))
+        ]
+        for now in [0.0, 71.0, 1800.0, 3617.0]:
+            expected = [
+                replace(r, value=bring_forward(w, r.value, r.t, now, cfg.soil.vwc_clip))
+                for r in rows
+                if r.value is not None
+            ]
+            actual = current_view(rows, w, now, cfg.soil.vwc_clip)
+            assert [(r.x, r.t) for r in actual] == [(r.x, r.t) for r in expected]
+            np.testing.assert_allclose(
+                [r.value for r in actual], [r.value for r in expected], rtol=0, atol=1e-14
+            )
+
+
+def test_replacement_ties_radius_and_refusals() -> None:
+    a = ProbeReading(0, 0, 1, 0.25, True)
+    b = ProbeReading(0.3, 0, 2, 0.2, True)
+    fail = ProbeReading(0.39, 0, 0, None, False)
+    assert current_view([b, fail, a], None, 2, (0, 1), keep_failed=True) == [b, a]
+    assert current_view([a, a], None, 1, (0, 1)) == []
+    assert current_view([], None, 0, (0, 1)) == []
+
+
+def test_large_spatial_index_handles_ties_and_strict_distance() -> None:
+    far = [ProbeReading(x, 1, 0, 0.2, True) for x in range(1, 20)]
+    tied = ProbeReading(0, 0, 2, 0.2, True)
+    edge = ProbeReading(0.3, 0, 3, 0.3, True)
+    assert current_view([tied, *far, tied, edge], None, 3, (0, 1)) == [*far, edge]

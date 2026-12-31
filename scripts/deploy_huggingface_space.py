@@ -55,8 +55,13 @@ def _stage_and_validate(stage: Path) -> list[Path]:
             continue
         raw = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
         base = raw.get("extends") if isinstance(raw, dict) else None
-        if isinstance(base, str):
-            target = (cfg_path.parent / base).resolve()
+        if base is None:
+            continue
+        for name in base if isinstance(base, list) else [base]:
+            if not isinstance(name, str):
+                missing.append(cfg_path.relative_to(stage))
+                break
+            target = (cfg_path.parent / name).resolve()
             if not target.is_relative_to(stage_resolved) or not target.is_file():
                 missing.append(cfg_path.relative_to(stage))
     if missing:

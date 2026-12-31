@@ -1,0 +1,51 @@
+# Indo-Gangetic Alluvial Silt Loam (Inceptisol — Punjab / Haryana / UP / Bihar).
+extends: ../demo.yaml
+
+soil:
+  grid_resolution: 0.25  # PLACEHOLDER: calibrate
+  mean_vwc: 0.25                   # PRIOR: IGP alluvial mid-cycle — calibrate on site
+  std_vwc: 0.04                    # PLACEHOLDER: calibrate
+  corr_length_range: [6.0, 25.0]   # PLACEHOLDER: calibrate
+  covariance: exponential  # PLACEHOLDER: calibrate
+  drip_stripe_amplitude: 0.035     # PLACEHOLDER: calibrate
+  dry_patch_count: [1, 2]  # PLACEHOLDER: calibrate
+  dry_patch_radius: [1.5, 3.5]  # PLACEHOLDER: calibrate
+  dry_patch_depth: 0.07  # PLACEHOLDER: calibrate
+  wet_patch_count: [0, 1]  # PLACEHOLDER: calibrate
+  wet_patch_radius: [1.5, 3.0]  # PLACEHOLDER: calibrate
+  wet_patch_height: 0.05  # PLACEHOLDER: calibrate
+  vwc_clip: [0.06, 0.46]  # PLACEHOLDER: calibrate
+
+probe:
+  bad_contact_prob: 0.02  # PLACEHOLDER: calibrate
+  bad_contact_drop: 0.03  # PLACEHOLDER: calibrate
+  hard_soil:
+    hard_below: 0.13  # PLACEHOLDER: calibrate
+    width: 0.03  # PLACEHOLDER: calibrate
+    fail_prob: 0.20                # PRIOR: benign insertion forces (< 200 N)
+    partial_prob: 0.10  # PLACEHOLDER: calibrate
+    partial_drop: 0.03  # PLACEHOLDER: calibrate
+
+mapping:
+  dry_threshold: 0.222             # FAO-56 tomato (p=0.40, FC=0.29, WP=0.12)
+
+weather:
+  layer_depth: 0.10  # PLACEHOLDER: calibrate
+  infiltration_cv: 0.25  # PLACEHOLDER: calibrate
+  infiltration_corr_length: 5.0  # PLACEHOLDER: calibrate
+  step_s: 60  # PLACEHOLDER: calibrate
+  physical:
+    texture: silt_loam  # PLACEHOLDER: calibrate
+    theta_s: 0.46  # PLACEHOLDER: calibrate
+    ks_mm_per_h: 22.0  # PLACEHOLDER: calibrate
+    psi_s_cm: 60.0  # PLACEHOLDER: calibrate
+    b: 5.40  # PLACEHOLDER: calibrate
+    field_capacity: 0.29  # PLACEHOLDER: calibrate
+    wilting_point: 0.12  # PLACEHOLDER: calibrate
+    crust_factor: 0.70  # PLACEHOLDER: calibrate
+    et0_mm_per_day: 5.8            # PRIOR: IGP pre-monsoon (winter ~2.0)
+    crop_coefficient: 1.05  # PLACEHOLDER: calibrate
+    depletion_fraction: 0.40  # PLACEHOLDER: calibrate
+    diurnal: true  # PLACEHOLDER: calibrate
+    start_hour: 9.0  # PLACEHOLDER: calibrate
+    lateral_diffusivity_m2_per_h: 0.003  # PLACEHOLDER: calibrate

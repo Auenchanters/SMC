@@ -1,16 +1,6 @@
 const $ = id => document.getElementById(id);
 const compact = matchMedia('(max-width: 800px)');
-const names = {
-  'scenarios/drip_irrigation.yaml': 'Drip-irrigated',
-  'demo.yaml': 'Demo field',
-  'scenarios/rain_shower.yaml': 'Rain shower',
-  'scenarios/hot_afternoon.yaml': 'Hot afternoon',
-  'scenarios/censored_hard_soil.yaml': 'Hard soil',
-  'scenarios/cookfarm_fit.yaml': 'Cook Farm soil',
-  'scenarios/monsoon_shower.yaml': 'Monsoon shower',
-  'scenarios/rover_v2.yaml': 'Rover v2',
-  'scenarios/rover_v3.yaml': 'Rover v3',
-};
+const names = SMC_FIELDS;
 const hints = {
   planned_survey: 'Cover the field first, then refine the map near dry areas.',
   spatial_coverage: 'Spread stops evenly across the field to lower map uncertainty.',
@@ -116,15 +106,9 @@ $('survey').onsubmit = async event => {
   $('job').textContent = 'Calculating the route and probe readings…';
   try {
     const {job} = await api('/api/runs', {method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(request)});
-    let state;
-    const deadline = Date.now() + 180000;
-    do {
-      if (Date.now() > deadline) throw new Error('Survey timed out.');
-      await new Promise(resolve => setTimeout(resolve, 500));
-      state = await api('/api/jobs/' + encodeURIComponent(job));
-      $('job').textContent = state.state === 'queued' ? 'Waiting for the current survey to finish…' : 'Building the moisture maps for seed ' + state.seed + '…';
-    } while (['running','queued'].includes(state.state));
-    if (state.state === 'error') throw new Error(state.error);
+    const state = await waitForSurvey(job, progress => {
+      $('job').textContent = progress.state === 'queued' ? 'Waiting for the current survey to finish…' : 'Building the moisture maps for seed ' + progress.seed + '…';
+    });
     display(await api('/api/run?id=' + encodeURIComponent(state.run)), true);
     if (compact.matches) $('settings').open = false;
   } catch (e) {
@@ -148,7 +132,7 @@ async function init() {
   for (const [key, label] of Object.entries(names)) $('field').add(new Option(label, key));
   api('/api/rules').then(showRules).catch(e => error('Targets unavailable. ' + e.message));
   try {
-    const {runs, fields, busy} = await api('/api/runs');
+    const {runs, fields, busy} = await api('/api/runs?limit=1');
     for (const option of [...$('field').options]) if (!fields.includes(option.value)) option.remove();
     for (const key of fields) {
       if (![...$('field').options].some(o => o.value === key)) {

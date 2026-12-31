@@ -1,0 +1,56 @@
+# Red Sandy Loam (Alfisol — Kolar / Chikkaballapur / Bengaluru Rural / Madanapalle).
+# Sources: ICAR-NBSS&LUP, ICAR-CRIDA, UAS GKVK. Dry crusting > 4.5 MPa requires censored kriging.
+extends: ../demo.yaml
+
+soil:
+  grid_resolution: 0.25  # PLACEHOLDER: calibrate
+  mean_vwc: 0.195                  # PRIOR: Indian Alfisol mid-cycle — calibrate on site
+  std_vwc: 0.045                   # PLACEHOLDER: calibrate
+  corr_length_range: [4.0, 18.0]   # PLACEHOLDER: calibrate
+  covariance: exponential  # PLACEHOLDER: calibrate
+  drip_stripe_amplitude: 0.045     # PLACEHOLDER: calibrate
+  dry_patch_count: [1, 3]  # PLACEHOLDER: calibrate
+  dry_patch_radius: [1.2, 3.0]  # PLACEHOLDER: calibrate
+  dry_patch_depth: 0.07  # PLACEHOLDER: calibrate
+  wet_patch_count: [0, 1]  # PLACEHOLDER: calibrate
+  wet_patch_radius: [1.0, 2.5]  # PLACEHOLDER: calibrate
+  wet_patch_height: 0.04  # PLACEHOLDER: calibrate
+  vwc_clip: [0.04, 0.43]  # PLACEHOLDER: calibrate
+
+probe:
+  bad_contact_prob: 0.04  # PLACEHOLDER: calibrate
+  bad_contact_drop: 0.04  # PLACEHOLDER: calibrate
+  hard_soil:
+    hard_below: 0.14               # PRIOR: dry Alfisol crust > 4.5-5.1 MPa below ~0.14 VWC
+    width: 0.035  # PLACEHOLDER: calibrate
+    fail_prob: 0.65  # PLACEHOLDER: calibrate
+    partial_prob: 0.25  # PLACEHOLDER: calibrate
+    partial_drop: 0.04  # PLACEHOLDER: calibrate
+
+mapping:
+  dry_threshold: 0.174             # FAO-56 tomato (p=0.40, FC=0.23, WP=0.09); override per crop
+  censored:
+    threshold: 0.14  # PLACEHOLDER: calibrate
+    min_readings: 3  # PLACEHOLDER: calibrate
+    sigma_floor: 0.01  # PLACEHOLDER: calibrate
+
+weather:
+  layer_depth: 0.10  # PLACEHOLDER: calibrate
+  infiltration_cv: 0.35  # PLACEHOLDER: calibrate
+  infiltration_corr_length: 4.0  # PLACEHOLDER: calibrate
+  step_s: 60  # PLACEHOLDER: calibrate
+  physical:
+    texture: sandy_loam  # PLACEHOLDER: calibrate
+    theta_s: 0.43                  # PRIOR: NBSS&LUP / CRIDA Alfisol
+    ks_mm_per_h: 30.0              # PRIOR: lower than US Clapp-Hornberger 125 mm/h
+    psi_s_cm: 22.0  # PLACEHOLDER: calibrate
+    b: 5.10  # PLACEHOLDER: calibrate
+    field_capacity: 0.23           # PRIOR: volumetric (theta_g * rho_b)
+    wilting_point: 0.09  # PLACEHOLDER: calibrate
+    crust_factor: 0.35             # PRIOR: unmulched surface seal (0.75 if mulched)
+    et0_mm_per_day: 5.5            # PRIOR: Kolar Apr-May dry season (5.2-6.2)
+    crop_coefficient: 1.10  # PLACEHOLDER: calibrate
+    depletion_fraction: 0.40  # PLACEHOLDER: calibrate
+    diurnal: true  # PLACEHOLDER: calibrate
+    start_hour: 9.0  # PLACEHOLDER: calibrate
+    lateral_diffusivity_m2_per_h: 0.004  # PLACEHOLDER: calibrate

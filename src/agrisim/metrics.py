@@ -93,6 +93,16 @@ def lane_coverage(poses: npt.ArrayLike, layout: FieldLayout, tol: float = 0.1) -
     p = np.atleast_2d(np.asarray(poses, dtype=np.float64))
     pts = []
     for line in layout.lanes:
+        if layout.imported:
+            pts.append(
+                np.array(
+                    [
+                        line.interpolate(float(d)).coords[0]
+                        for d in np.arange(0, line.length + 1e-9, 0.1)
+                    ]
+                )
+            )
+            continue
         (x0, y), (x1, _) = line.coords
         xs = np.arange(x0, x1 + 1e-9, 0.1)
         pts.append(np.column_stack([xs, np.full(len(xs), y)]))

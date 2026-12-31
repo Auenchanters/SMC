@@ -352,9 +352,14 @@ def coverage_sites(cfg: SimConfig, ctx: Context, k: int, rng: np.random.Generato
     centres = pts[rng.choice(len(pts), k, replace=False)]
     for _ in range(30):  # Lloyd iterations
         label = cdist(pts, centres, "sqeuclidean").argmin(axis=1)
-        centres = np.array(
-            [pts[label == j].mean(axis=0) if (label == j).any() else centres[j] for j in range(k)]
-        )
+        # The points are quarter metres, so the sums are exactly representable.
+        # Preserve empty centres and stop only at an exact fixed point.
+        counts = np.bincount(label, minlength=k)
+        totals = np.column_stack([np.bincount(label, col, minlength=k) for col in pts.T])
+        updated = np.divide(totals, counts[:, None], out=centres.copy(), where=counts[:, None] > 0)
+        if np.array_equal(updated, centres):
+            break
+        centres = updated
     taken = ctx.visited.copy()
     targets = []
     for c in centres:
@@ -464,12 +469,14 @@ def acquisition(cfg: SimConfig, ctx: Context) -> tuple[FloatArray, FloatArray] |
     emr = np.zeros(len(ctx.sites))
     if near.any():
         # Exact only for the sites that move the doubtful cells most (the quadrature is costly).
-        pull = np.where(ctx.visited, -np.inf, wrong[near] @ r[near])
+        near_r = r[near]
+        pull = np.where(ctx.visited, -np.inf, wrong[near] @ near_r)
         top = np.argsort(-pull, kind="stable")[:48]
-        mu_n, var_n, r_n = mu[near, None], var[near, None], r[near][:, top]
+        mu_n, var_n, r_n = mu[near, None], var[near, None], near_r[:, top]
         sd_after = np.sqrt(np.maximum(var_n - r_n, 1e-12))
+        sd_gain = np.sqrt(r_n)
         after = sum(
-            w * ndtr(-np.abs(mu_n + np.sqrt(r_n) * z - h) / sd_after)
+            w * ndtr(-np.abs(mu_n + sd_gain * z - h) / sd_after)
             for z, w in zip(_GH_Z, _GH_W, strict=True)
         )
         # never below 0 in exact arithmetic (the misclassification chance is a concave function of

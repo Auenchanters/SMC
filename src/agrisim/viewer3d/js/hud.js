@@ -10,6 +10,8 @@ const LIFT_ROBOT = new THREE.Vector3(0, 0.72, 0); // label heights above the gro
 const LIFT_NEXT = new THREE.Vector3(0, 0.3, 0);
 const PHASES = ["lowering", "inserting", "reading", "retracting", "air blast", "air check"];
 const PHASE = {
+  opening: "Opening the wiper before lowering",
+  closing: "Closing the wiper after retraction",
   lowering: "Lowering the probe to the ground",
   inserting: "Pushing the probe into the soil",
   reading: "Measuring the soil moisture",
@@ -242,7 +244,8 @@ export function createHud(D, view, marks) {
         sub = `${valid} readings, ${D.dist[D.dist.length - 1].toFixed(0)} m driven, ${clock(D.T_END)} of mission time`;
       }
       if (k && !shown) [shown, prefix] = [stops[k - 1], "Last reading"];
-      const phase = state ? PHASES.indexOf(state.phase) : -1;
+      const step = state?.phase;
+      const phase = PHASES.indexOf(step === "opening" ? "lowering" : step === "closing" ? "retracting" : step);
       const contacts = S.contacts.filter((c) => c.t <= t).length;
       const err = S.rmse[k];
       const rain = D.rainAt(t);

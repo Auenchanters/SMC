@@ -173,7 +173,7 @@ t_s,x_m,y_m,value_vwc,valid,depth_m,source,sensor_id
 
 ### Paired lab samples CSV (`--lab`, optional)
 
-Required columns: `probe_vwc`, `lab_vwc` (oven-dry gravimetric converted to VWC via bulk density, or calibrated reference meter).
+Use `probe_vwc` and a direct reference `lab_vwc`, or replace the reference column with `wet_mass_g,dry_mass_g,bulk_density_g_cm3`. Use net soil masses after subtracting the container. The converter multiplies (wet − dry)/dry by dry bulk density in g/cm³ assuming a water density of 1 g/cm³. Fit one sampling depth at a time.
 Optional columns: `x_m`, `y_m`, `depth_m`.
 
 ```csv
@@ -190,7 +190,7 @@ uv run agrisim calibrate --readings path\to\field_readings.csv --lab path\to\lab
 
 This writes:
 - `runs\my_field_cal\calibration.json`: fitted probe bias (with 95% Student-t CI), `noise_std`, `ubrmse`, linear drift slope (`drift_flag`), hard-soil insertion failure threshold, and ordinary-kriging variogram (`mean_vwc`, `std_vwc`, `partial_sill`, `range_m`, `nugget`).
-- `runs\my_field_cal\calibrated.yaml`: a ready-to-run scenario config extending `configs/demo.yaml` with `# MEASURED` tags that you can pass directly to `agrisim run --config ...` and `agrisim bench --config ...`.
+- `runs\my_field_cal\calibrated.yaml`: a runnable profile embedding the demo base by default. Use `--base-config configs/scenarios/india_kolar_tomato_v3.yaml` to embed Kolar geometry. Use `--extends` only when maintaining a relative reference. Verify provenance before labelling any fitted value as measured.
 
 ---
 

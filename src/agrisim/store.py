@@ -38,6 +38,7 @@ class RunStore:
         with self._db() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.execute(SCHEMA)
+            db.execute("CREATE INDEX IF NOT EXISTS recent_runs ON runs(created DESC, id DESC)")
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -98,10 +99,14 @@ class RunStore:
                 continue  # a half-written or foreign file: not a run
         return added
 
-    def runs(self) -> list[dict[str, Any]]:
-        """Every stored run, newest first."""
+    def runs(self, limit: int | None = None) -> list[dict[str, Any]]:
+        """Newest first. Limit the SQL result before fetching and decoding metrics."""
+        sql = "SELECT * FROM runs ORDER BY created DESC, id DESC"
         with self._db() as db:
-            rows = db.execute("SELECT * FROM runs ORDER BY created DESC, id DESC").fetchall()
+            if limit is None:
+                rows = db.execute(sql).fetchall()
+            else:
+                rows = db.execute(sql + " LIMIT ?", (max(0, limit),)).fetchall()
         return [_row(r) for r in rows]
 
     def get(self, run_id: str) -> dict[str, Any] | None:
@@ -111,12 +116,18 @@ class RunStore:
 
     def folder(self, run_id: str) -> Path | None:
         """The run's folder, only for an id the store knows and strictly inside root."""
-        if not self.get(run_id):
+        result = self.get_with_folder(run_id)
+        return result[1] if result else None
+
+    def get_with_folder(self, run_id: str) -> tuple[dict[str, Any], Path] | None:
+        """Look up a recording and its validated path with one database read."""
+        row = self.get(run_id)
+        if row is None:
             return None
         candidate = (self.root / run_id).resolve()
         if candidate == self.root or not candidate.is_relative_to(self.root):
             return None
-        return candidate
+        return row, candidate
 
 
 def _row(row: sqlite3.Row) -> dict[str, Any]:

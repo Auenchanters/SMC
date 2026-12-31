@@ -12,7 +12,10 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
+
+if TYPE_CHECKING:
+    from agrisim.irrigation import IrrigationPlan
 
 from agrisim.store import RunStore
 from agrisim.verdict import Facts, Rules, load_rules
@@ -335,3 +338,63 @@ def generate_debrief(
         issues=issues,
         markdown=md,
     )
+
+
+# Short, offline templates for operator review. No model, network or simulated truth.
+INSPECTION_TEXT = {
+    "en": (
+        "Simulation. Check soil moisture before watering.",
+        "Zones to check",
+        "Emitters to inspect",
+        "Too few successful readings. Repeat the survey.",
+    ),
+    "kn": (
+        "ಇದು ಅನುಕರಣೆ. ನೀರು ಹಾಯಿಸುವ ಮೊದಲು ಮಣ್ಣಿನ ತೇವಾಂಶ ಪರಿಶೀಲಿಸಿ.",
+        "ಪರಿಶೀಲಿಸಬೇಕಾದ ವಲಯಗಳು",
+        "ಪರಿಶೀಲಿಸಬೇಕಾದ ಡ್ರಿಪ್ಪರ್‌ಗಳು",
+        "ಸಾಕಷ್ಟು ಅಳತೆಗಳು ಸಿಕ್ಕಿಲ್ಲ. ಮತ್ತೆ ಸಮೀಕ್ಷೆ ಮಾಡಿ.",
+    ),
+    "mr": (
+        "हे सिम्युलेशन आहे. पाणी देण्यापूर्वी मातीतील ओलावा तपासा.",
+        "तपासायचे विभाग",
+        "तपासायचे ड्रीपर",
+        "पुरेशी मोजमापे मिळाली नाहीत. पुन्हा सर्वेक्षण करा.",
+    ),
+    "hi": (
+        "यह सिमुलेशन है। सिंचाई से पहले मिट्टी की नमी जाँचें।",
+        "जाँच के क्षेत्र",
+        "जाँच के ड्रिपर",
+        "पर्याप्त माप नहीं मिले। फिर से सर्वेक्षण करें।",
+    ),
+    "te": (
+        "ఇది అనుకరణ. నీరు పెట్టే ముందు నేల తేమను తనిఖీ చేయండి.",
+        "తనిఖీ చేయాల్సిన ప్రాంతాలు",
+        "తనిఖీ చేయాల్సిన డ్రిప్పర్లు",
+        "తగినన్ని కొలతలు లేవు. మళ్లీ సర్వే చేయండి.",
+    ),
+}
+
+
+def inspection_note(
+    language: str,
+    plan: "IrrigationPlan",
+    probes: Path,
+    tickets: list[dict[str, Any]] | None,
+    rules: Rules | None = None,
+) -> str:
+    """Summarise the current plan and matched responses, without issuing valve commands."""
+    warning, zones, emitters, repeat = INSPECTION_TEXT[language]
+    with probes.open(encoding="utf-8-sig", newline="") as f:
+        flags = [row["valid"].strip().lower() in ("true", "1") for row in csv.DictReader(f)]
+    if not flags or sum(flags) / len(flags) < (rules or _default_rules()).min_probe_success:
+        return warning + "\n" + repeat + "\n"
+    ids = [z.zone_id for z in plan.zones if z.status == "IRRIGATE"]
+    lines = [warning, f"{zones} ({len(ids)}) " + ", ".join(ids)]
+    if tickets is not None:
+        labels = []
+        for t in tickets:
+            if not re.fullmatch(r"[\w.-]{1,40}", t["row_id"]):
+                raise ValueError("expected a short row identifier")
+            labels.append(f"{t['row_id']}/{t['emitter']}")
+        lines.append(f"{emitters} ({len(labels)}) " + ", ".join(labels))
+    return "\n".join(line.rstrip() for line in lines) + "\n"

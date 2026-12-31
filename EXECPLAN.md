@@ -14,6 +14,17 @@ opens a Rerun viewer showing the field, plants, lanes, the moving rover, probe p
 
 ## Progress
 
+- [x] 2026-12-31. Completed submission recheck on the working tree based on 50b3d51. Added AgriBench v2, replayed both protocols and checked the staged simulator, hardware tools and presentation media.
+
+- [x] 2026-12-31 Integrated the teammate’s V5 hardware on local main, added a versioned replay, checked motion interlocks and added plate, wheel, grip, weather and mission studies. [Results](docs/ROVER_DURABILITY.md)
+- [ ] Verify V5 parts, load paths, fault isolation, weather resistance and dry-zone accuracy on guarded hardware and independent field data.
+
+- [x] 2026-12-31 — Captured the working IDT build before optimisation and verified three rounds against it. See the [performance audit](docs/PERFORMANCE_AUDIT.md) and [fresh-run probe](scripts/performance_probe.py).
+
+- [x] 2026-12-31 — M13 India profiles and Kolkata temporal cross-check. Existing v1 scores preserved.
+- [x] 2026-12-31 — M14/M15 simulation support for local geometry, external rasters, KED and two soil layers. See the [limits and evidence](docs/IDT_REVIEW.md).
+- [ ] M16–M20 — initial weather and RGB workflows, CSV-guided walks, v2 pilot, inspection flags and localised notes are working. Field acquisition, broader geospatial ingestion, partner hardware and independent evaluation remain open.
+
 - [x] M0 Repository scaffold, tooling and CI. (2026-10-13) uv project, pinned deps, ruff/mypy/pytest config, CI matrix, licence gate, git hooks blocking Claude attribution.
 - [x] M1 Configuration models and field layout. (2026-10-13)
 - [x] M2 Ground-truth soil-moisture generator. (2026-10-13)
@@ -54,6 +65,14 @@ opens a Rerun viewer showing the field, plants, lanes, the moving rover, probe p
 - [x] Rover V5 design and 3D model (2026-12-30): `hardware/rover-v5/`, V4 with a two-stage probe lift inside a closed body: 439 mm tall instead of 684 mm, 33.5 kg, same 100 mm probe depth. The clash, size, weight, tipping, heat and lift checks run in CI, with a self-test that breaks the design 14 ways. Design only: no firmware or hardware.
 
 ## Surprises & Discoveries
+
+- 2026-12-31. All 64 browser-service workflows recorded their stops, but only four passed every mapping target. A permissive contact rule could generate an inaccurate success explanation. Cookfarm imports carried R missing values through subtraction. Both issues now have explicit handling.
+
+- 2026-12-31 The November branch was already merged. The Vercel GLB matched the separate December fork. Nominal clearance checks missed plate flex, a one-rod snag case, low grip during probing and an air-volume mismatch.
+
+- 2026-12-31 — Repeated single-probe weather advancement made long replays expensive. After batching, replay fits and PNG rendering dominated. Light compression reduced CPU time but increased transferred bytes substantially. An alternating build comparison also isolated an extra read of new files. The web exporter now retains the largest outputs during writing.
+
+- 2026-12-31 — The Kolar seed-7 planned route measured 25 of 30 points, yet spatial coverage found 66.3% of dry cells against 51.4% for planned survey. Six v2 pilot runs had undefined precision. Set-based F1 retains them as zero. A 14-day weather spin-up without farm irrigation history leaves both site profiles near wilting.
 
 - Audit (2026-12-22): Dev-seed (`0-19`) diagnostic confirmed that damping `w_dry` by empirical failure rate or lowering `w_dry` from `30` to `15` nudged `harsh_b60` dry F1 (`0.3817 -> 0.4170`) and RMSE (`0.03585 -> 0.03556`) slightly, but still lost to `spatial_coverage` on RMSE (`0.03497` on `harsh`, `0.03196` on `demo`). Left `PlannedSurvey` unchanged (`EXECPLAN.md` 2026-10-17 already found `w_dry=30` better across `0-99`). Breaking the RMSE tie requires structural signal (WP5 anisotropic/row-drift kriging or WP6 lateral probe reach).
 - Audit (2026-12-22): `scripts/deploy_huggingface_space.py` did not stage `benchmarks/v1/worlds/`, so picking `Hard soil` (`configs/scenarios/censored_hard_soil.yaml`, which extends `../../benchmarks/v1/worlds/harsh.yaml`) on the live Hugging Face Space would fail with `FileNotFoundError`. Staging now copies `benchmarks/v1/worlds/` and verifies every `extends:` target resolves inside the staged tree.
@@ -160,6 +179,14 @@ opens a Rerun viewer showing the field, plants, lanes, the moving rover, probe p
 - Rover V5 (2026-12-30): the listed weights of V3 to V5 left out drawn metal (steel wheel brackets, inner walls). V5's metal is now weighed from the drawing.
 
 ## Decision Log
+
+- 2026-12-31. Preserve v1 and its historical baseline. Freeze 15 browser presets as [v2](benchmarks/v2/README.md) with 18 tasks. Keep deadline accuracy, uncertainty and dry F1 as score metrics. Separately disclose on-time success, missed dry areas and asymmetric irrigation penalty against the same 5 mm treatment. Retain the India pilot for historical comparison.
+
+- 2026-12-31 Keep the V5 asset and lift timing opt-in to preserve old replays and frozen benchmarks. Treat bending, weather and wheel response as sensitivity studies until fixture tests exist.
+
+- 2026-12-31 — Retain one deterministic web survey in memory, excluding external inputs and historical verdicts. Re-grade each new recording. Cache two bounded compressed scenes at level 6. Keep plot resolution, path precision, simulation rules and benchmark files unchanged. No new runtime dependencies.
+
+- 2026-12-31 — Keep ordinary kriging as the default. In 200 simulated missions the KED option improved mean dry F1 for planned survey, while map error and weighted loss rose slightly. Keep the offline field archive independent of the web history. Use a supervised walk to test the route before fabrication.
 
 - 2026-12-22. Coupled 3D viewer ambient animations (wind, leaf flutter, flag ripples, rain streaks/splashes, particles, drone orbit) to a playback-gated perceptual clock `envRate(effSpeed)` (`0` paused, `1` at 1x, `1 + 0.42 * sqrt(effSpeed - 1)` capped at `10`) and paused idle WebGL rendering (800 ms wake window on user/state changes). Reason: prevents exaggerated swaying while paused or aliasing at 200x-600x, while keeping GPU idle when stopped.
 - 2026-12-22. Hardened `huggingface_space/app.py` (locks, TTL/cap eviction, rate limits, UTF-8 `compare_digest`, Origin check, GZip, HF-safe CSP + security headers, Cache-Control, non-blocking cached scene bytes, error masking), `src/agrisim/view3d.py` (gzip `scene.json`, Host check, no dir listing, security headers, atomic write), `src/agrisim/config.py` / `suite.py` / `store.py` / `write_debrief.py` (path confinement, WAL, finite/bounds checks), and `scripts/deploy_huggingface_space.py` (`benchmarks/v1/worlds/` staging + `extends:` check).
@@ -324,6 +351,14 @@ opens a Rerun viewer showing the field, plants, lanes, the moving rover, probe p
 - Decision (2026-12-30): V5 replaces V4's single screw column with a two-stage telescopic lift, a 2 mm screw pitch instead of 4 mm (the doubling belt doubles the force on the screw), and lighter metalwork: 3 mm side plates, hollow rocker beams and aluminium wheel brackets. The cost is that the lift takes the space kept for moving the probe sideways, and that the closed cover needs a fan. `rover-v3` stays the production-intent design and the simulator's model.
 
 ## Outcomes & Retrospective
+
+- 2026-12-31. Both full suites passed the hard checks on 20,416 surveys. The 3,072 quick replays matched apart from compute time. The initial v2 reference has no earlier history. Both suites remain below the research target. The v2 planner missed all dry soil on 52 of 255 judged generated fields. Field reliability remains unproven.
+
+- 2026-12-31 The 402-test software suite passed, and the 1,920 quick benchmark rows matched all non-timing reference fields. New studies and 90 mock missions are documented in the [V5 report](docs/ROVER_DURABILITY.md). Only four of 64 selected web-service surveys met every draft quality target. More stops alone did not guarantee adequate dry-area detection.
+
+- 2026-12-31 — 258 tests passed. All three rounds matched 371 digests. The final quick suite matched 1,920 reference rows outside compute time and retained score 60. The packaged app matched all 55 files across five Kolar seeds. The larger speedups apply to exact repeats and individual operations. No public deployment.
+
+- 2026-12-31 — 245 tests passed. All 1,920 v1 quick rows matched the earlier key apart from compute time. All 200 development pilot missions had zero contacts. Two local Kolar missions passed a verified backup and restore drill. The [IDT guide](docs/IDT_DEMO.md) covers live and recorded delivery and the Partial result. No physical trial or deployment took place.
 
 - Phase 3 (`advisor.py`), Phase 7 (`doctor.py`) & handover pass (2026-12-22): `ruff check .` clean, `ruff format --check .` clean (109 files), `mypy` Windows & `--platform linux` clean, `pytest -q` **207 passed**, `agrisim doctor` OVERALL: OK, `scripts/check_licenses.ps1` exit 0. Committed and pushed to `origin/main` alongside `2987c00` and `97b30f9`, and redeployed live to `Auenchanters/SMC`. Continuation blueprint for the next agent is in `HANDOVER.md` Section 9.
 - Production Plan Phases 1/2/6, optimization & handover pass (2026-12-22): `ruff check .` clean (0 errors), `ruff format --check .` clean (106 files), `mypy` Windows & `--platform linux` clean (0 errors), `pytest -q` **204 passed**, `scripts/check_licenses.ps1` exit 0, `hardware/rover-v3/audit.mjs` **45/45 passed**, `bom.mjs` verified (`$3,145` exact match). `agrisim suite --tier quick --workers 8 --fresh-key opt-2026-12-22 --fail-on hard` exit 0 (`runs/suite_20261221T205817Z`, 1920 surveys, hard/regression pass, **60** [46, 74.1], public-field scores bit-identical to `2987c00` and `b3487bd`, 0/12 SOTA wins, 0 contacts; `ppo` `-3.09`). Commit `2987c00` pushed to `origin/main` and verified live `RUNNING` on `Auenchanters/SMC`; this follow-up commit pushed to `origin/main` and redeployed to `Auenchanters/SMC`. Continuation blueprint recorded in `HANDOVER.md` Section 9.

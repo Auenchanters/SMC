@@ -1,0 +1,2 @@
+# PRIOR: India dossier 02. Simulated, not measured.
+extends: [../soils/black_cotton_vertisol.yaml, ../crops/pomegranate_hdp_solapur.yaml]

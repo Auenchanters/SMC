@@ -18,10 +18,12 @@ The form is checked against two years of field data (scripts/calibrate_cookfarm.
 
 import dataclasses
 import math
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from itertools import combinations
 
 import numpy as np
 import numpy.typing as npt
+from scipy.spatial import KDTree
 
 from agrisim.config import PhysicalSoilConfig, WeatherConfig
 from agrisim.field import FieldLayout
@@ -92,6 +94,106 @@ def water_balance(
     return np.asarray(np.maximum(v, 0.0), dtype=np.float64)
 
 
+@dataclasses.dataclass
+class LowerLayer:
+    vwc: FloatArray
+    cracks: FloatArray
+
+    @classmethod
+    def initial(cls, cfg: WeatherConfig, v: FloatArray) -> "LowerLayer|None":
+        sub = cfg.physical.subsurface if cfg.physical else None
+        if not sub:
+            return None
+        threshold = sub.vertisol.crack_threshold_vwc if sub.vertisol else 0.0
+        return cls(
+            np.full_like(v, sub.initial_vwc, dtype=float), np.asarray(v < threshold, dtype=float)
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class Balance:
+    top: FloatArray
+    bottom: FloatArray
+    cracks: FloatArray
+    runoff_mm: FloatArray
+    et_mm: FloatArray
+    drainage_mm: FloatArray
+
+
+def water_balance_2layer(
+    theta: FloatArray,
+    lower: LowerLayer,
+    supply_mm_per_h: FloatArray | float,
+    et0_mm_per_h: float,
+    dt_h: float,
+    depth: float,
+    p: PhysicalSoilConfig,
+) -> Balance:
+    """Conservative two-cell Campbell/Darcy step in mm. Positive flux moves down."""
+    sub = p.subsurface
+    if (
+        not sub
+        or dt_h <= 0
+        or depth <= 0
+        or et0_mm_per_h < 0
+        or np.any(np.asarray(supply_mm_per_h) < 0)
+    ):
+        raise ValueError("need subsurface, positive depths and time, non-negative forcing")
+    ts, ks, psi, b = p.hydraulics()
+    wp, fc = p.limits()
+    a, d = depth * 1000, sub.depth_m * 1000
+    v, w = theta, lower.vwc
+    if np.any((v < 0) | (v > ts + 1e-7) | (w < 0) | (w > ts + 1e-7)):
+        raise ValueError("initial storage outside porosity")
+    rain = np.asarray(supply_mm_per_h) * dt_h
+    cracks = lower.cracks
+    bypass = np.zeros_like(v, dtype=float)
+    if c := sub.vertisol:
+        threshold = c.crack_threshold_vwc
+        # Drying opens cracks immediately. Rewetting closes them with a swelling delay.
+        cracks = np.where(v < threshold, 1.0, cracks * math.exp(-dt_h / c.swell_tau_h))
+        fraction = (
+            c.max_bypass_fraction * cracks * np.clip((ts - v) / (ts - threshold), 0, 1) ** c.gamma
+        )
+        bypass = np.minimum(fraction * rain, np.maximum(0, (ts - w) * d))
+    suction = psi / 100 * (2 * b + 3) / (2 * b + 6)
+    capacity = ks * p.crust_factor * (1 + suction * np.maximum(0, ts - v) / depth) * dt_h
+    intake = np.minimum(np.minimum(rain - bypass, capacity), np.maximum(0, (ts - v) * a))
+    v = v + intake / a
+    w = w + bypass / d
+    # Combine the geometric conductivity and suction powers algebraically to avoid
+    # overflowing matric heads at low moisture.
+    x, y = np.minimum(v / ts, 1.0), np.minimum(w / ts, 1.0)
+    k = ks * (x * y) ** 1.5
+    flux = dt_h * k * ((x * y) ** b + psi / 100 * 2 / (depth + sub.depth_m) * (x**b - y**b))
+    flux = np.clip(
+        flux,
+        -np.minimum(w * d, np.maximum(0, (ts - v) * a)),
+        np.minimum(v * a, np.maximum(0, (ts - w) * d)),
+    )
+    v = v - flux / a
+    w = w + flux / d
+    drainage = (
+        np.minimum(w * d, dt_h * ks * (w / ts) ** (2 * b + 3))
+        if sub.free_drainage
+        else np.zeros_like(w)
+    )
+    w = w - drainage / d
+
+    def uptake(level: FloatArray, share: float, size: float) -> FloatArray:
+        stress = np.clip((level - wp) / ((1 - p.depletion_fraction) * (fc - wp)), 0, 1)
+        return np.asarray(
+            np.minimum(
+                np.maximum(level - wp, 0) * size,
+                share * stress * p.crop_coefficient * et0_mm_per_h * dt_h,
+            )
+        )
+
+    e1 = uptake(v, sub.root_fraction_top, a)
+    e2 = uptake(w, 1 - sub.root_fraction_top, d)
+    return Balance(v - e1 / a, w - e2 / d, cracks, rain - intake - bypass, e1 + e2, drainage)
+
+
 def _spread(v: FloatArray, diffusivity: float, dt_h: float, resolution: float) -> FloatArray:
     """Sideways movement of water: explicit diffusion, sub-stepped to stay stable; no flow
     through the field edge."""
@@ -152,6 +254,7 @@ def _step(
     clip: tuple[float, float],
     drip: FloatArray | float = 0.0,
     resolution: float | None = None,
+    lower: LowerLayer | None = None,
 ) -> FloatArray:
     """The soil layer over step k (from k * step_s to (k + 1) * step_s): the physical model when
     configured, else the bucket. `drip` is the drip water for this step, mm/h per cell."""
@@ -160,7 +263,16 @@ def _step(
         dt_h = cfg.step_s / 3600
         supply = rain_mm(cfg, t0, t0 + cfg.step_s) / dt_h * infiltration + drip
         et0 = et0_rate(cfg.physical, t0 + cfg.step_s / 2)
-        v = water_balance(vwc, supply, et0, dt_h, cfg.layer_depth, cfg.physical)
+        if cfg.physical.subsurface:
+            if lower is None:
+                raise ValueError("subsurface requires persistent lower-layer state")
+            result = water_balance_2layer(
+                vwc, lower, supply, et0, dt_h, cfg.layer_depth, cfg.physical
+            )
+            v = result.top
+            lower.vwc, lower.cracks = result.bottom, result.cracks
+        else:
+            v = water_balance(vwc, supply, et0, dt_h, cfg.layer_depth, cfg.physical)
         if resolution is not None and cfg.physical.lateral_diffusivity_m2_per_h > 0:
             v = _spread(v, cfg.physical.lateral_diffusivity_m2_per_h, dt_h, resolution)
         return np.asarray(np.clip(v, *clip), dtype=np.float64)
@@ -204,6 +316,7 @@ class SoilDynamics:
             start.grid.shape, start.resolution, cfg.infiltration_corr_length, "gaussian", rng
         )
         self.infiltration = np.maximum(1 + cfg.infiltration_cv * z, 0.0)
+        self._lower = LowerLayer.initial(cfg, start.grid.astype(float))
         self._states = [start]
 
     def at(self, t: float) -> SoilTruth:
@@ -223,6 +336,7 @@ class SoilDynamics:
                 self.clip,
                 drip,
                 prev.resolution,
+                self._lower,
             )
             self._states.append(dataclasses.replace(prev, grid=grid.astype(np.float32)))
         return self._states[k]
@@ -234,9 +348,42 @@ def bring_forward(
     """What a reading of `value` at t0 should read at t1 by the water-balance model, with average
     soak-in. The rover probes lane centres, outside the drip strips, so it leaves irrigation out."""
     v = np.array(value)
+    lower = LowerLayer.initial(cfg, v)
     for k in range(int(t0 // cfg.step_s), int(t1 // cfg.step_s)):
-        v = _step(cfg, v, k, 1.0, clip)
+        v = _step(cfg, v, k, 1.0, clip, lower=lower)
     return float(v)
+
+
+def _advance_readings(
+    readings: list[ProbeReading],
+    cfg: WeatherConfig,
+    now: float,
+    clip: tuple[float, float],
+) -> list[ProbeReading]:
+    """Step all active measurements together. Never apply weather before a probe was taken."""
+    if not readings:
+        return []
+    # Each lower layer has its own initial state and crack history. Keep that path scalar.
+    if cfg.physical and cfg.physical.subsurface:
+        return [
+            dataclasses.replace(r, value=bring_forward(cfg, r.value, r.t, now, clip))
+            for r in readings
+            if r.value is not None
+        ]
+    # Most callers supply chronological readings. Sort indices to support unordered CSVs
+    # without changing the mapper's input order or the handling of simultaneous readings.
+    steps = np.array([int(r.t // cfg.step_s) for r in readings], dtype=np.int64)
+    order = np.argsort(steps, kind="stable")
+    starts = steps[order]
+    values = np.array([r.value for r in readings], dtype=np.float64)[order]
+    count = 0
+    for k in range(int(starts[0]), int(now // cfg.step_s)):
+        while count < len(starts) and starts[count] <= k:
+            count += 1
+        values[:count] = _step(cfg, values[:count], k, 1.0, clip)
+    restored = np.empty_like(values)
+    restored[order] = values
+    return [dataclasses.replace(r, value=float(v)) for r, v in zip(readings, restored, strict=True)]
 
 
 def current_view(
@@ -254,21 +401,33 @@ def current_view(
     a censored sample ("drier than the threshold"), not an absence of information. Anything that
     counts probes must leave the flag off. Valid readings come first, in the order taken.
     """
+    if not readings:
+        return []
+    superseded: set[int] = set()
+    if len(readings) > 1:
+        # Avoid constructing a spatial index for the early frames of each replay.
+        pairs: Iterable[tuple[int, int]]
+        if len(readings) <= 16:
+            pairs = combinations(range(len(readings)), 2)
+        else:
+            tree = KDTree([(r.x, r.y) for r in readings])
+            pairs = tree.query_pairs(SUPERSEDE_RADIUS)
+        # The KD-tree includes points exactly on the radius. The original rule is strict.
+        for i, j in pairs:
+            a, b = readings[i], readings[j]
+            if math.hypot(a.x - b.x, a.y - b.y) >= SUPERSEDE_RADIUS:
+                continue
+            if a.valid and a.value is not None and a.t >= b.t:
+                superseded.add(j)
+            if b.valid and b.value is not None and b.t >= a.t:
+                superseded.add(i)
     out, failed = [], []
-    for i, r in enumerate(readings):
-        if any(
-            q.valid
-            and q.value is not None
-            and q.t >= r.t
-            and math.hypot(q.x - r.x, q.y - r.y) < SUPERSEDE_RADIUS
-            for j, q in enumerate(readings)
-            if j != i
-        ):
-            continue
-        if not r.valid or r.value is None:
-            failed.append(r)
-            continue
-        if cfg is not None:
-            r = dataclasses.replace(r, value=bring_forward(cfg, r.value, r.t, now, clip))
-        out.append(r)
-    return out + failed if keep_failed else out
+    for index, reading in enumerate(readings):
+        if index not in superseded:
+            if reading.valid and reading.value is not None:
+                out.append(reading)
+            elif keep_failed:
+                failed.append(reading)
+    if cfg is not None:
+        out = _advance_readings(out, cfg, now, clip)
+    return out + failed

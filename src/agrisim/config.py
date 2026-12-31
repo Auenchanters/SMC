@@ -34,6 +34,7 @@ def _ordered[T: (int, float)](pair: tuple[T, T], name: str) -> None:
 
 
 class FieldConfig(_Model):
+    geometry_path: str | None = None
     length_x: PositiveFloat
     width_y: PositiveFloat
     headland: PositiveFloat
@@ -64,6 +65,8 @@ class RoverConfig(_Model):
     # Positioning error along the row (no RTK): each reading is logged this far (1 sd) from where
     # the probe really went in. The lane itself is known, so there is no error across rows.
     along_row_error_std: NonNegative = 0.0
+    # Preserve every earlier scenario and serialized scene when no visual model is specified.
+    visual_model: Literal["v5"] | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @property
     def turn_radius(self) -> float:
@@ -79,6 +82,7 @@ class RoverConfig(_Model):
 
 
 class SoilConfig(_Model):
+    initial_grid_path: str | None = None
     grid_resolution: PositiveFloat
     mean_vwc: PositiveFloat
     std_vwc: NonNegative
@@ -189,6 +193,21 @@ class IrrigationEvent(_Model):
     strip_half_width: PositiveFloat  # m: the wetted strip reaches this far each side of the row
 
 
+class VertisolConfig(_Model):
+    crack_threshold_vwc: Fraction
+    gamma: PositiveFloat
+    max_bypass_fraction: Fraction
+    swell_tau_h: PositiveFloat
+
+
+class SubsurfaceLayerConfig(_Model):
+    depth_m: PositiveFloat
+    initial_vwc: Fraction
+    root_fraction_top: Fraction
+    vertisol: VertisolConfig | None = None
+    free_drainage: bool = True
+
+
 class PhysicalSoilConfig(_Model):
     """Soil-water physics for the layer the probe reads (weather.py, physical model).
 
@@ -216,6 +235,16 @@ class PhysicalSoilConfig(_Model):
     start_hour: Annotated[float, Field(ge=0.0, lt=24.0)] = 10.0  # solar time at mission t = 0
     lateral_diffusivity_m2_per_h: NonNegative = 0.0  # sideways spread of water in the layer
     irrigation: tuple[IrrigationEvent, ...] = ()
+    subsurface: SubsurfaceLayerConfig | None = None
+
+    @model_validator(mode="after")
+    def _check_layer(self) -> Self:
+        sub = self.subsurface
+        if sub and sub.initial_vwc > self.hydraulics()[0]:
+            raise ValueError("lower layer exceeds porosity")
+        if sub and sub.vertisol and not 0 < sub.vertisol.crack_threshold_vwc < self.hydraulics()[0]:
+            raise ValueError("crack threshold must lie between zero and porosity")
+        return self
 
     def hydraulics(self) -> tuple[float, float, float, float]:
         """(porosity, Ks mm/h, air-entry suction cm, b): the texture class with overrides."""
@@ -297,7 +326,10 @@ class CensoredConfig(_Model):
 
 
 class MappingConfig(_Model):
-    method: Literal["ordinary_kriging", "idw", "global_mean"]
+    covariates_path: str | None = None
+    method: Literal["ordinary_kriging", "idw", "global_mean", "ked"]
+    ked_ridge: PositiveFloat = 1.0
+    anisotropic: bool = False
     variogram_model: Literal["linear", "power", "gaussian", "spherical", "exponential"]
     output_resolution: PositiveFloat
     dry_threshold: float = Field(ge=0.0, le=1.0)
@@ -406,7 +438,12 @@ def _allowed_root(path: Path) -> Path:
     return here.parent
 
 
-def _read(path: Path, seen: tuple[Path, ...] = (), root: Path | None = None) -> dict[str, Any]:
+def _read(
+    path: Path,
+    seen: tuple[Path, ...] = (),
+    root: Path | None = None,
+    applied: set[Path] | None = None,
+) -> dict[str, Any]:
     here = path.resolve()
     if len(seen) >= MAX_EXTENDS_DEPTH:
         raise ValueError(f"config extends: chain exceeds max depth {MAX_EXTENDS_DEPTH}")
@@ -416,24 +453,56 @@ def _read(path: Path, seen: tuple[Path, ...] = (), root: Path | None = None) -> 
     bound = root if root is not None else _allowed_root(here)
     if here != bound and not here.is_relative_to(bound):
         raise ValueError(f"config path {path.name!r} escapes allowed directory {bound}")
+    # Apply a shared ancestor once (diamond inheritance), so a later profile
+    # cannot silently reset earlier overrides by inheriting the demo again.
+    if applied is None:
+        applied = set()
+    if here in applied:
+        return {}
+    if len(applied) >= 64:
+        raise ValueError("too many inherited config files")
+    applied.add(here)
     if path.stat().st_size > MAX_YAML_BYTES:
         raise ValueError(f"{path.name}: config file exceeds {MAX_YAML_BYTES} bytes")
     with path.open(encoding="utf-8") as fh:
         data: dict[str, Any] = yaml.safe_load(fh) or {}
     if not isinstance(data, dict):
         raise ValueError(f"{path.name}: a config file must be a mapping of sections")
+    for section, key in (
+        ("field", "geometry_path"),
+        ("soil", "initial_grid_path"),
+        ("mapping", "covariates_path"),
+    ):
+        block = data.get(section)
+        if not isinstance(block, dict) or block.get(key) is None:
+            continue
+        raw = block[key]
+        if not isinstance(raw, str) or not raw or Path(raw).anchor:
+            raise ValueError(f"{key} must be a relative path")
+        asset = (here.parent / raw).resolve()
+        if not asset.is_relative_to(bound):
+            raise ValueError(f"{key} escapes allowed directory")
+        if not asset.is_file():
+            raise ValueError(f"{key}: missing file {raw}")
+        block[key] = str(asset)
     base = data.pop("extends", None)  # a scenario: another config file plus these changes
     if base is None:
         return data
-    if not isinstance(base, str):
-        raise ValueError(f"{path.name}: extends: must be one file name, got {base!r}")
-    base_path = Path(base)
-    if base_path.is_absolute():
-        raise ValueError(f"{path.name}: extends: must be a relative path, got {base!r}")
-    target = (path.parent / base_path).resolve()
-    if not target.is_relative_to(bound):
-        raise ValueError(f"{path.name}: extends: {base!r} escapes {bound}")
-    return _merge(_read(target, (*seen, here), bound), data)
+    bases = base if isinstance(base, list) else [base]
+    if not bases or len(bases) > 64:
+        raise ValueError(f"{path.name}: extends: expected 1 to 64 file names")
+    merged: dict[str, Any] = {}
+    for name in bases:
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"{path.name}: extends: expected a file name")
+        base_path = Path(name)
+        if base_path.anchor:
+            raise ValueError(f"{path.name}: extends: must be a relative path, got {name!r}")
+        target = (here.parent / base_path).resolve()
+        if not target.is_relative_to(bound):
+            raise ValueError(f"{path.name}: extends: {name!r} escapes {bound}")
+        merged = _merge(merged, _read(target, (*seen, here), bound, applied))
+    return _merge(merged, data)
 
 
 def load(path: str | Path) -> SimConfig:

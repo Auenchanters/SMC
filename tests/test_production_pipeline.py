@@ -13,6 +13,7 @@ from agrisim.calibrate import (
     LabPair,
     calibrate_field,
     fit_probe_calibration,
+    load_lab_pairs_csv,
     load_readings_csv,
     write_calibrated_scenario_yaml,
     write_calibration_json,
@@ -122,6 +123,23 @@ def test_phase1_calibration_pipeline_end_to_end(tmp_path: Path) -> None:
     assert cli_res.exit_code == 0, cli_res.output
     assert (cli_out / "calibration.json").is_file()
     assert (cli_out / "calibrated.yaml").is_file()
+
+    embedded = CliRunner().invoke(
+        app,
+        [
+            "calibrate",
+            "--readings",
+            str(readings_csv),
+            "--lab",
+            str(lab_csv),
+            "--out",
+            str(cli_out),
+        ],
+    )
+    assert embedded.exit_code == 0, embedded.output
+    assert load(cli_out / "calibrated.yaml").soil.mean_vwc == pytest.approx(
+        report.variogram.mean_vwc
+    )
 
     # Probe calibration guard for too few samples
     with pytest.raises(ValueError, match="at least 2"):
@@ -268,3 +286,18 @@ def test_cli_irrigate_and_robot_run(tmp_path: Path) -> None:
     assert res_irr.exit_code == 0, res_irr.output
     assert "irrigation" in res_irr.output
     assert "water regret" in res_irr.output
+
+
+def test_net_mass_pairs_and_depth_guard(tmp_path: Path) -> None:
+    lab = tmp_path / "cores.csv"
+    head = "probe_vwc,wet_mass_g,dry_mass_g,bulk_density_g_cm3,depth_m\n"
+    lab.write_text(head + ".26,120,100,1.25,.1\n", encoding="utf-8-sig")
+    assert load_lab_pairs_csv(lab)[0].lab_vwc == pytest.approx(0.25)
+    probe = tmp_path / "probe.csv"
+    probe.write_text("x_m,y_m,value_vwc,depth_m\n1,1,.25,.2\n", encoding="utf8")
+    with pytest.raises(ValueError, match="one sampling depth"):
+        calibrate_field(probe, lab)
+    for row in ["90,100,1.2", "150,0,1.2", "150,100,nan", "150,100,-1"]:
+        lab.write_text(head + f".26,{row},.1\n", encoding="utf8")
+        with pytest.raises(ValueError, match="masses"):
+            load_lab_pairs_csv(lab)

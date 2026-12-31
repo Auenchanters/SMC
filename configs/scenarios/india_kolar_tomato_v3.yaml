@@ -1,0 +1,2 @@
+# PRIOR: India dossier 02. Simulated, not measured.
+extends: [../soils/red_sandy_loam_alfisol.yaml, ../crops/tomato_staked_kolar.yaml]

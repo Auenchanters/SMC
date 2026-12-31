@@ -91,7 +91,41 @@ def test_rules_are_validated() -> None:
 
 def test_plant_contact_limit_comes_from_the_rules() -> None:
     rules = load_rules(RULES_FILE).rules
-    metrics = {"map": {"rmse": 0.02}, "run": {"plant_contacts": 1}}
+    # Hold all other criteria at passing values to isolate the contact threshold.
+    metrics = {
+        "map": {"rmse": 0.02, "truth_dry_fraction": 0.0},
+        "run": {"plant_contacts": 1, "probes_used": 10, "valid_probes": 10},
+    }
     assert Facts.from_metrics(rules, metrics).verdict == "FAIL"
     lenient = rules.model_copy(update={"max_plant_contacts": 1})
     assert Facts.from_metrics(lenient, metrics).verdict == "SUCCESS"
+    assert "no plant was touched" not in Facts.from_metrics(lenient, metrics).why
+
+
+def test_missing_measurements_are_not_a_pass_when_contacts_are_allowed() -> None:
+    rules = load_rules(RULES_FILE).rules
+    metrics = {"map": {"rmse": 0.02}, "run": {"plant_contacts": 1}}
+    assert Facts.from_metrics(rules, metrics).verdict == "FAIL"
+    lenient = rules.model_copy(update={"max_plant_contacts": 1})
+    facts = Facts.from_metrics(lenient, metrics)
+    assert facts.verdict == "PARTIAL"
+    assert facts.shortfalls == [
+        "dry-area fraction is missing or invalid",
+        "probe count is missing or invalid",
+    ]
+
+
+def test_sql_limit_keeps_order_and_decodes_only_the_requested_rows(tmp_path: Path) -> None:
+    import sqlite3
+
+    store = RunStore(tmp_path)
+    rules = load_rules(RULES_FILE)
+    for name in ["20261113T125402Z_seed1", "20261113T125402Z_seed2", "20261112T125402Z_seed3"]:
+        store.add(_run(tmp_path, name, 0.030), rules)
+    all_rows = store.runs()
+    assert store.runs(limit=0) == []
+    assert store.runs(limit=2) == all_rows[:2]
+    assert len(all_rows) == 3 and all_rows[0]["id"].endswith("seed2")
+    with sqlite3.connect(store.file) as db:
+        db.execute("UPDATE runs SET metrics='bad' WHERE id=?", (all_rows[-1]["id"],))
+    assert store.runs(limit=1) == all_rows[:1]
